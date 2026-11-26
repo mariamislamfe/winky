@@ -6,17 +6,20 @@ import { useMemo } from "react";
 import Link from "next/link";
 import { WinkMark } from "@/components/brand/WinkMark";
 import { useCatalog } from "@/components/catalog/CatalogProvider";
-import { CUSTOM_BASES } from "@/lib/catalog";
+import { SITE } from "@/config/site";
+import { BLANK_PRODUCTS } from "@/lib/catalog";
 import type { Product } from "@/lib/types";
 import { ProductCard } from "./ProductCard";
 
-const FILTERS = [
+const ALL_FILTERS = [
   { id: "all", label: "Everything" },
-  { id: "tote", label: "Tote bags" },
   { id: "case", label: "Phone cases" },
+  { id: "poster", label: "Posters" },
+  { id: "tote", label: "Tote bags" },
   { id: "custom", label: "Make your own" },
 ] as const;
-type FilterId = (typeof FILTERS)[number]["id"];
+type FilterId = (typeof ALL_FILTERS)[number]["id"];
+const FILTERS = ALL_FILTERS.filter((f) => !(SITE.hideTotes && f.id === "tote"));
 
 const SORTS = [
   { id: "featured", label: "Featured" },
@@ -29,7 +32,7 @@ type SortId = (typeof SORTS)[number]["id"];
 const isFilter = (v: string | null): v is FilterId => FILTERS.some((f) => f.id === v);
 const isSort = (v: string | null): v is SortId => SORTS.some((s) => s.id === v);
 
-const BLANKS = Object.values(CUSTOM_BASES);
+const BLANKS = BLANK_PRODUCTS;
 
 export function filterProducts(products: Product[], filter: FilterId, sort: SortId) {
   let list =

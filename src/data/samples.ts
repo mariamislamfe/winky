@@ -1,5 +1,5 @@
 import { CASE_PRICE } from "@/config/pricing";
-import type { Artwork, Category, Product } from "@/lib/types";
+import type { Artwork, CustomCategory as Category, Product } from "@/lib/types";
 
 /**
  * SAMPLE PRODUCTS: illustrated stand-ins that keep the store looking alive

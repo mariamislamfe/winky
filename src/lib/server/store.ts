@@ -1,4 +1,5 @@
 import "server-only";
+import { POSTER_FROM_PRICE } from "@/config/posters";
 import { CASE_PRICE } from "@/config/pricing";
 import type { Product } from "@/lib/types";
 import { BUCKETS, db, storage, SUPABASE_URL } from "./supabase";
@@ -10,10 +11,13 @@ import { BUCKETS, db, storage, SUPABASE_URL } from "./supabase";
 export async function readProducts(): Promise<Product[]> {
   const { data, error } = await db().from("products").select("data").order("position");
   if (error) throw new Error(`Couldn't load products: ${error.message}`);
-  // Every case costs the same (config/pricing.ts), whatever was saved on it before
+  // Every case costs the same (config/pricing.ts) and posters are priced by size
+  // (config/posters.ts; the price kept here is the "from" price), whatever was saved before
   return data.map((row) => {
     const p = row.data as Product;
-    return p.category === "case" ? { ...p, price: CASE_PRICE } : p;
+    if (p.category === "case") return { ...p, price: CASE_PRICE };
+    if (p.category === "poster") return { ...p, price: POSTER_FROM_PRICE };
+    return p;
   });
 }
 

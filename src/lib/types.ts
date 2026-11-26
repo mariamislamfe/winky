@@ -1,6 +1,9 @@
 import type { TextColorId, TextStyleId } from "@/config/customization";
 
-export type Category = "tote" | "case";
+export type Category = "tote" | "case" | "poster";
+
+/** Products customers design in the customizer (posters have their own wall). */
+export type CustomCategory = "tote" | "case";
 
 export type ArtKind =
   | "winks"
@@ -105,6 +108,33 @@ export type Customization = {
   layers: DesignLayer[];
 };
 
+// ── Posters ──────────────────────────────────────────────────────
+
+export type PosterSizeId = "20x30" | "30x40" | "40x50" | "50x60" | "50x70";
+export type PosterFrameId = "none" | "black" | "white";
+
+/** A customer's own picture for "Your poster". */
+export type PosterUpload = {
+  /** The original file, stored on the server for printing */
+  fileId?: string;
+  /** Downscaled preview copy (data URL) kept in the browser */
+  src: string;
+  name: string;
+  /** Original size in px */
+  width: number;
+  height: number;
+};
+
+/** What a poster is ordered as. */
+export type PosterOptions = {
+  size: PosterSizeId;
+  frame: PosterFrameId;
+  /** Hung sideways: the size's long side runs across */
+  landscape?: boolean;
+  /** Only on "Your poster": the customer's picture */
+  image?: PosterUpload;
+};
+
 export type CartLine = {
   id: string;
   slug: string;
@@ -112,6 +142,8 @@ export type CartLine = {
   /** e.g. phone model for cases */
   variant?: string;
   custom?: Customization;
+  /** Posters: size, frame and (for your own design) the picture */
+  poster?: PosterOptions;
 };
 
 // ── Orders ───────────────────────────────────────────────────────
@@ -142,6 +174,8 @@ export type OrderLine = {
   image?: ProductImage;
   /** Custom design: product colour + layers (image layers reference stored files) */
   custom?: Customization;
+  /** Posters: size, frame and the customer's picture when it's their own */
+  poster?: PosterOptions;
 };
 
 export type DepositStatus = "pending" | "received" | "rejected";

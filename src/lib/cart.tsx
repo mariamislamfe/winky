@@ -15,7 +15,7 @@ import { useCatalog } from "@/components/catalog/CatalogProvider";
 import { SITE } from "@/config/site";
 import { findProduct, linePrice } from "./catalog";
 import { linesParams, track } from "./pixel";
-import type { CartLine, Customization } from "./types";
+import type { CartLine, Customization, PosterOptions } from "./types";
 
 // v2: customizations are uploaded/typed layers with exact placement
 const STORAGE_KEY = "winky.cart.v2";
@@ -28,9 +28,10 @@ type Action =
   | { type: "remove"; id: string }
   | { type: "clear" };
 
-/** Same product + variant + customization = same line. */
-export function lineKey(slug: string, variant?: string, custom?: Customization) {
-  return [slug, variant ?? "", custom ? JSON.stringify(custom) : ""].join("|");
+/** Same product + variant + customization (+ poster size, frame and picture) = same line. */
+export function lineKey(slug: string, variant?: string, custom?: Customization, poster?: PosterOptions) {
+  const p = poster ? JSON.stringify([poster.size, poster.frame, !!poster.landscape, poster.image?.fileId ?? ""]) : "";
+  return [slug, variant ?? "", custom ? JSON.stringify(custom) : "", p].join("|");
 }
 
 const clampQty = (q: number) => Math.max(1, Math.min(SITE.maxQuantityPerLine, Math.round(q)));
@@ -124,7 +125,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [state]);
 
   const add = useCallback<CartContextValue["add"]>((line, opts) => {
-    const id = lineKey(line.slug, line.variant, line.custom);
+    const id = lineKey(line.slug, line.variant, line.custom, line.poster);
     dispatch({ type: "add", line, id });
     setLastAdded({ id, at: Date.now() });
     if (opts?.openDrawer !== false) setOpen(true);

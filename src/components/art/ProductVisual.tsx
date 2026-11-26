@@ -1,8 +1,11 @@
 "use client";
 
 import Image from "next/image";
+import { PosterArt } from "@/components/posters/PosterArt";
+import { DEFAULT_POSTER } from "@/config/posters";
 import { colorForBase } from "@/lib/catalog";
-import type { Customization, Product } from "@/lib/types";
+import { landscapeFor } from "@/lib/posters";
+import type { Customization, PosterOptions, Product } from "@/lib/types";
 import { CaseMockup } from "./CaseMockup";
 import { ToteMockup } from "./ToteMockup";
 
@@ -18,6 +21,7 @@ export function ProductVisual({
   product,
   image = 0,
   custom,
+  poster,
   className = "",
   sizes = "(min-width: 1024px) 40vw, 80vw",
   priority,
@@ -27,12 +31,29 @@ export function ProductVisual({
   /** Which photo to show (0 = main) */
   image?: number;
   custom?: Customization;
+  /** Posters: the size, frame and (for "Your poster") picture to draw */
+  poster?: PosterOptions;
   className?: string;
   sizes?: string;
   priority?: boolean;
   /** Hide from assistive tech when a nearby label already names the product */
   decorative?: boolean;
 }) {
+  // Posters are drawn to scale in their frame, with the design (or the customer's picture) inside
+  if (product.category === "poster") {
+    const options = poster ?? { ...DEFAULT_POSTER, landscape: landscapeFor(product.images[0]) };
+    return (
+      <PosterArt
+        options={options}
+        product={product}
+        image={poster?.image}
+        blank={product.customOnly && !poster?.image}
+        title={decorative ? undefined : product.name}
+        className={`drop-shadow-[0_6px_8px_rgb(20_10_30/0.25)] ${className}`}
+      />
+    );
+  }
+
   if (custom || product.customOnly) {
     const color = colorForBase(custom?.baseId ?? "", product.category);
     const title = decorative ? undefined : product.name;

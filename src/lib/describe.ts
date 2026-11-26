@@ -1,5 +1,5 @@
 import { PLAIN_BASES, PRINT_AREA_CM, TEXT_COLORS, TEXT_STYLES } from "@/config/customization";
-import type { Category, Customization, DesignLayer } from "./types";
+import type { CustomCategory as Category, Customization, DesignLayer } from "./types";
 
 const label = <T extends { id: string; label: string }>(list: readonly T[], id: string) =>
   list.find((x) => x.id === id)?.label ?? id;

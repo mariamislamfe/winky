@@ -9,13 +9,25 @@ import {
 } from "@/config/customization";
 import { GOVERNORATES, type Governorate } from "@/config/orders";
 import { depositFor, instapayReady } from "@/config/payments";
-import { PRICING } from "@/config/pricing";
+import { modelSurcharge, PRICING } from "@/config/pricing";
 import { SITE } from "@/config/site";
 import { comingSoon, findProduct } from "@/lib/catalog";
 import { clamp, LIMITS } from "@/lib/layers";
 import { isOrderableModel } from "@/lib/models";
+import { isPosterFrame, isPosterSize, posterLabel, posterPrice } from "@/lib/posters";
 import { storefrontProducts } from "@/lib/store-products";
-import type { CartLine, Customization, DepositStatus, DesignLayer, Order, OrderCustomer, OrderLine, OrderStatus } from "@/lib/types";
+import type {
+  CartLine,
+  CustomCategory,
+  Customization,
+  DepositStatus,
+  DesignLayer,
+  Order,
+  OrderCustomer,
+  OrderLine,
+  OrderStatus,
+  PosterOptions,
+} from "@/lib/types";
 import { designExists, receiptExists } from "./designs";
 import { readDeliveryFees } from "./settings";
 import { readProducts } from "./store";
@@ -82,7 +94,32 @@ const num = (v: unknown, min: number, max: number, fallback: number) => {
 };
 
 /** Re-check a customization and swap browser previews for the stored originals. */
-async function cleanCustom(c: Customization, category: "tote" | "case"): Promise<Customization | string> {
+/**
+ * Re-check a poster's size and frame. "Your poster" needs the customer's
+ * stored picture (the browser preview is swapped for the original); designs
+ * from the shop can't carry one.
+ */
+async function cleanPoster(p: PosterOptions | undefined, own: boolean): Promise<PosterOptions | string> {
+  if (!p || !isPosterSize(p.size) || !isPosterFrame(p.frame)) return "Choose a size and frame for every poster in your bag.";
+  const base: PosterOptions = { size: p.size, frame: p.frame, ...(p.landscape ? { landscape: true } : {}) };
+  if (!own) return base;
+  const img = p.image;
+  if (!img?.fileId || !(await designExists(img.fileId))) {
+    return "The picture for one of your posters is missing. Remove it from your bag, add it again on the poster wall and reorder.";
+  }
+  return {
+    ...base,
+    image: {
+      fileId: img.fileId,
+      src: `/api/admin/designs/${img.fileId}`,
+      name: String(img.name ?? "picture").slice(0, 120),
+      width: Math.round(num(img.width, 1, 100000, 1)),
+      height: Math.round(num(img.height, 1, 100000, 1)),
+    },
+  };
+}
+
+async function cleanCustom(c: Customization, category: CustomCategory): Promise<Customization | string> {
   if (!PLAIN_BASES[category].some((b) => b.id === c?.baseId)) return "A custom item has an unknown product colour.";
   if (!Array.isArray(c.layers) || c.layers.length === 0) return "A custom item has no design.";
   if (c.layers.length > MAX_LAYERS) return "A custom item has too many layers.";
@@ -158,6 +195,21 @@ export async function createOrder(
       return { errors: { form: `Tote bags are coming soon and can't be ordered yet. Remove ${product.name} from your bag to continue.` } };
     }
     const quantity = Math.round(num(l.quantity, 1, SITE.maxQuantityPerLine, 1));
+    if (product.category === "poster") {
+      const poster = await cleanPoster(l.poster, !!product.customOnly);
+      if (typeof poster === "string") return { errors: { form: poster } };
+      out.push({
+        slug: product.slug,
+        name: product.name,
+        category: "poster",
+        quantity,
+        unitPrice: posterPrice(poster.size),
+        variant: posterLabel(poster),
+        image: product.images[0],
+        poster,
+      });
+      continue;
+    }
     let variant: string | undefined;
     if (product.category === "case") {
       if (!l.variant || !isOrderableModel(product, l.variant)) {
@@ -180,7 +232,7 @@ export async function createOrder(
       name: custom ? `Custom ${product.category === "tote" ? "tote" : "case"}` : product.name,
       category: product.category,
       quantity,
-      unitPrice: product.price + fee,
+      unitPrice: product.price + fee + (product.category === "case" ? modelSurcharge(variant) : 0),
       variant,
       image: product.images[0],
       custom,
@@ -251,7 +303,12 @@ export async function removeOrder(id: string) {
   if (!order) return false;
   const { error } = await db().from("orders").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete the order: ${error.message}`);
-  const designs = [...new Set(order.lines.flatMap((l) => l.custom?.layers ?? []).flatMap((l) => (l.kind === "image" && l.fileId ? [l.fileId] : [])))];
+  const designs = [
+    ...new Set([
+      ...order.lines.flatMap((l) => l.custom?.layers ?? []).flatMap((l) => (l.kind === "image" && l.fileId ? [l.fileId] : [])),
+      ...order.lines.flatMap((l) => (l.poster?.image?.fileId ? [l.poster.image.fileId] : [])),
+    ]),
+  ];
   // The order is already gone; files that fail to delete are only leftovers
   await Promise.all([
     designs.length ? storage("designs").remove(designs) : null,

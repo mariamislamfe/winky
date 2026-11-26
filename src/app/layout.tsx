@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   // Set SITE_URL to your domain in production so share images get absolute URLs
   metadataBase: new URL(process.env.SITE_URL ?? "http://localhost:3000"),
   title: {
-    default: "WINKY: phone cases and tote bags that wink back",
+    default: "WINKY: phone cases and posters that wink back",
     template: "%s · WINKY",
   },
   description: SITE.tagline,

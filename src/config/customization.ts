@@ -1,4 +1,4 @@
-import type { Category } from "@/lib/types";
+import type { CustomCategory } from "@/lib/types";
 
 /**
  * Personalization options offered in the customizer.
@@ -48,7 +48,7 @@ export const TEXT_COLORS = [
 export type TextColorId = (typeof TEXT_COLORS)[number]["id"];
 
 /** Product colors a customer can print on. */
-export const PLAIN_BASES: Record<Category, { id: string; label: string; color: string }[]> = {
+export const PLAIN_BASES: Record<CustomCategory, { id: string; label: string; color: string }[]> = {
   tote: [
     { id: "plain-natural", label: "Natural", color: "#F4E6D4" },
     { id: "plain-gum", label: "Bubblegum", color: "#FF8DBE" },
@@ -68,7 +68,7 @@ export const PLAIN_BASES: Record<Category, { id: string; label: string; color: s
  * are reported as percentages of the print area; once set, the cart and
  * customizer summary also report them in centimetres.
  */
-export const PRINT_AREA_CM: Record<Category, { width: number; height: number } | null> = {
+export const PRINT_AREA_CM: Record<CustomCategory, { width: number; height: number } | null> = {
   tote: null,
   case: null,
 };

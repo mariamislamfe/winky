@@ -7,10 +7,12 @@ import { CopyButton } from "@/components/admin/CopyButton";
 import { DesignFiles, OrderMockup } from "@/components/admin/CustomOrderTools";
 import { DeleteOrderButton } from "@/components/admin/DeleteOrderButton";
 import { OrderAdminForm } from "@/components/admin/OrderAdminForm";
+import { PosterArt } from "@/components/posters/PosterArt";
 import { PLAIN_BASES, TEXT_COLORS, TEXT_STYLES } from "@/config/customization";
 import { DEPOSIT_STATUSES, ORDER_STATUSES } from "@/config/orders";
-import { CATEGORY_LABEL } from "@/lib/catalog";
+import { CATEGORY_LABEL, isCustomCategory } from "@/lib/catalog";
 import { describePlacement, layerTitle } from "@/lib/describe";
+import { posterFrame, printPpi, sizeLabel } from "@/lib/posters";
 import { formatDate, formatPrice } from "@/lib/format";
 import { requireAdmin } from "@/lib/server/auth";
 import { readOrder } from "@/lib/server/orders";
@@ -125,13 +127,22 @@ async function OrderDetail({ params }: { params: PageProps<"/admin/orders/[id]">
 }
 
 function LineCard({ line, index, order }: { line: OrderLine; index: number; order: Order }) {
-  const color = line.custom ? PLAIN_BASES[line.category].find((b) => b.id === line.custom!.baseId)?.label : null;
+  const category = line.category;
+  const color = line.custom && isCustomCategory(category) ? PLAIN_BASES[category].find((b) => b.id === line.custom!.baseId)?.label : null;
+  const poster = line.poster;
+  const own = poster?.image;
   return (
     <section className="rounded-[28px] bg-white p-5 ring-2 ring-grape/10">
       <div className="flex flex-wrap items-start gap-4">
         <div className="grid h-36 w-28 shrink-0 place-items-center overflow-hidden rounded-2xl bg-milk p-2">
-          {line.custom ? (
-            <OrderMockup custom={line.custom} category={line.category} className="h-full w-auto" />
+          {poster ? (
+            <PosterArt
+              options={poster}
+              image={own ?? (line.image ? { src: line.image.src } : null)}
+              className="h-full w-auto drop-shadow-[0_3px_4px_rgb(20_10_30/0.25)]"
+            />
+          ) : line.custom && isCustomCategory(category) ? (
+            <OrderMockup custom={line.custom} category={category} className="h-full w-auto" />
           ) : line.image ? (
             <Image src={line.image.src} alt="" width={line.image.width} height={line.image.height} sizes="112px" className="h-full w-auto object-contain" />
           ) : null}
@@ -139,16 +150,40 @@ function LineCard({ line, index, order }: { line: OrderLine; index: number; orde
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold opacity-70">
             Item {index + 1}, {CATEGORY_LABEL[line.category].one}
-            {line.custom && <span className="ml-2 rounded-full bg-gum/20 px-2 py-0.5 text-xs font-bold">Custom design</span>}
+            {(line.custom || own) && <span className="ml-2 rounded-full bg-gum/20 px-2 py-0.5 text-xs font-bold">Custom design</span>}
           </p>
           <h2 className="font-display mt-1 text-2xl leading-tight">{line.name}</h2>
           <dl className="mt-2 grid gap-1">
-            {line.variant && <Row label="Phone model" value={line.variant} />}
+            {poster ? (
+              <>
+                <Row label="Size" value={`${sizeLabel(poster)}${poster.landscape ? " (sideways)" : ""}`} />
+                <Row label="Frame" value={posterFrame(poster.frame).label} />
+                {own && (
+                  <Row
+                    label="Picture"
+                    value={`${own.name}, ${own.width} × ${own.height} px (${Math.round(printPpi(own, poster))} ppi at this size)`}
+                  />
+                )}
+              </>
+            ) : (
+              line.variant && <Row label="Phone model" value={line.variant} />
+            )}
             {color && <Row label="Product color" value={color} />}
             <Row label="Quantity" value={String(line.quantity)} />
             <Row label="Price" value={`${formatPrice(line.unitPrice)} each, ${formatPrice(line.unitPrice * line.quantity)} total`} />
           </dl>
-          {!line.custom && (
+          {own?.fileId && (
+            <div className="mt-3 flex flex-wrap gap-2 text-sm font-semibold">
+              <a
+                href={`/api/admin/designs/${own.fileId}?download=${encodeURIComponent(`${order.number}-item${index + 1}-${own.name.replace(/\.[^.]+$/, "")}.${own.fileId.split(".").pop()}`)}`}
+                className="rounded-full px-3 py-1.5 ring-2 ring-grape/15 hover:ring-grape/40"
+                title="The picture exactly as the customer uploaded it"
+              >
+                Download original picture
+              </a>
+            </div>
+          )}
+          {!line.custom && !own && (
             <div className="mt-3 flex flex-wrap gap-2 text-sm font-semibold">
               <Link href={`/shop/${line.slug}`} target="_blank" className="rounded-full px-3 py-1.5 ring-2 ring-grape/15 hover:ring-grape/40">
                 View product
@@ -163,9 +198,9 @@ function LineCard({ line, index, order }: { line: OrderLine; index: number; orde
         </div>
       </div>
 
-      {line.custom && (
+      {line.custom && isCustomCategory(category) && (
         <div className="mt-5 border-t-2 border-grape/10 pt-5">
-          <DesignFiles custom={line.custom} category={line.category} fileName={`${order.number}-item${index + 1}-print.png`} />
+          <DesignFiles custom={line.custom} category={category} fileName={`${order.number}-item${index + 1}-print.png`} />
           <div>
             <h3 className="mt-5 font-semibold">Layers</h3>
             <ol className="mt-2 grid gap-3">
@@ -187,7 +222,7 @@ function LineCard({ line, index, order }: { line: OrderLine; index: number; orde
                     {layer.kind === "text" && <CopyButton value={layer.text} label="text" />}
                   </div>
                   <dl className="mt-1.5 grid gap-0.5 text-sm">
-                    {describePlacement(layer, line.category).map((r) => (
+                    {describePlacement(layer, category).map((r) => (
                       <Row key={r.k} label={r.k} value={r.v} />
                     ))}
                     {layer.kind === "text" && (

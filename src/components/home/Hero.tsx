@@ -155,7 +155,7 @@ export function Hero() {
       <div className="hero-copy absolute inset-x-0 top-[calc(var(--header-h)+5vh)] z-30 px-5 md:top-[20vh] md:left-[5vw] md:right-auto md:max-w-[34rem] md:px-0">
         <h1 id="hero-title" className="hero-reveal font-display text-[clamp(2.5rem,5.2vw,4.9rem)] leading-[0.92]">
           <span className="sr-only">WINKY: </span>
-          Phone cases and totes that wink back.
+          Phone cases and posters that wink back.
         </h1>
         <p className="hero-reveal mt-3 max-w-[30ch] text-base font-medium sm:mt-4 sm:text-lg md:text-xl">
           Original designs, loud on purpose. Pick one you love, or bring your own design.

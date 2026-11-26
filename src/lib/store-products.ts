@@ -1,8 +1,12 @@
+import { SITE } from "@/config/site";
 import { SAMPLE_PRODUCTS } from "@/data/samples";
 import type { Product } from "./types";
 
-/** Real products a customer can see: published and with at least one photo. */
-export const liveProducts = (all: Product[]) => all.filter((p) => p.published && p.images.length > 0);
+/** Hidden categories (SITE.hideTotes) never reach the storefront. */
+const shown = (p: Product) => !(SITE.hideTotes && p.category === "tote");
+
+/** Real products a customer can see: published, with at least one photo, in a category that's shown. */
+export const liveProducts = (all: Product[]) => all.filter((p) => p.published && p.images.length > 0 && shown(p));
 
 /**
  * What the storefront shows: your published products, or, until the first
@@ -10,5 +14,5 @@ export const liveProducts = (all: Product[]) => all.filter((p) => p.published &&
  */
 export function storefrontProducts(all: Product[]): Product[] {
   const live = liveProducts(all);
-  return live.length ? live : SAMPLE_PRODUCTS;
+  return live.length ? live : SAMPLE_PRODUCTS.filter(shown);
 }

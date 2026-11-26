@@ -68,7 +68,9 @@ const forServer = (lines: CartLine[]): CartLine[] =>
             layers: l.custom.layers.map((layer) => (layer.kind === "image" ? { ...layer, src: "" } : layer)),
           },
         }
-      : l,
+      : l.poster?.image
+        ? { ...l, poster: { ...l.poster, image: { ...l.poster.image, src: "" } } }
+        : l,
   );
 
 export function CheckoutView({ deliveryFees }: { deliveryFees: DeliveryFees }) {

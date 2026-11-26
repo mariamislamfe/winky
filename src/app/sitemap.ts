@@ -10,6 +10,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     { url: `${SITE_URL}/`, changeFrequency: "weekly", priority: 1 },
     { url: `${SITE_URL}/shop`, changeFrequency: "daily", priority: 0.9 },
+    { url: `${SITE_URL}/posters`, changeFrequency: "weekly", priority: 0.8 },
     { url: `${SITE_URL}/customize`, changeFrequency: "monthly", priority: 0.7 },
     ...products
       .filter((p) => !comingSoon(p.category))

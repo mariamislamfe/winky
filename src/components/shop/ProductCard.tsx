@@ -5,7 +5,7 @@ import { ViewTransition } from "react";
 import { ProductVisual } from "@/components/art/ProductVisual";
 import { Price } from "@/components/shop/Price";
 import { PRICING } from "@/config/pricing";
-import { CATEGORY_LABEL, comingSoon, wasPrice } from "@/lib/catalog";
+import { CATEGORY_LABEL, comingSoon, isCustomCategory, productHref, wasPrice } from "@/lib/catalog";
 import { useCart } from "@/lib/cart";
 import type { Product } from "@/lib/types";
 
@@ -20,12 +20,15 @@ export function ProductCard({
   morph?: boolean;
 }) {
   const { add } = useCart();
-  const href = product.customOnly ? `/customize?product=${product.category}` : `/shop/${product.slug}`;
+  const href = productHref(product);
+  const poster = product.category === "poster";
   const soon = comingSoon(product.category);
   const quickAdd = product.category === "tote" && !product.customOnly && !soon;
-  const hasSecond = product.images.length > 1;
+  // Posters always show the design in its frame; a second photo would just be the same design
+  const hasSecond = product.images.length > 1 && !poster;
   // A blank "make your own" product shows what a custom one costs
-  const price = product.customOnly ? product.price + PRICING.customizationFee[product.category] : product.price;
+  const price =
+    product.customOnly && isCustomCategory(product.category) ? product.price + PRICING.customizationFee[product.category] : product.price;
   const art = (
     <div
       className={`absolute inset-[12%] flex items-center justify-center ${soon ? "opacity-80" : "transition-transform duration-500 ease-[var(--ease-gum)] group-hover:-translate-y-2 group-hover:-rotate-3"}`}
@@ -97,10 +100,24 @@ export function ProductCard({
             )}
           </h3>
           <p className="mt-0.5 text-sm opacity-70">
-            {soon ? `${CATEGORY_LABEL[product.category].one}, coming soon` : product.customOnly ? "Make it in the customizer" : CATEGORY_LABEL[product.category].one}
+            {soon
+              ? `${CATEGORY_LABEL[product.category].one}, coming soon`
+              : product.customOnly
+                ? poster
+                  ? "Your picture, on the poster wall"
+                  : "Make it in the customizer"
+                : CATEGORY_LABEL[product.category].one}
           </p>
         </div>
-        {!soon && <Price value={price} was={wasPrice(product.category, product.customOnly)} stacked className="shrink-0 text-lg font-semibold" />}
+        {!soon &&
+          (poster ? (
+            <span className="shrink-0 text-right text-lg leading-tight font-semibold">
+              <span className="block text-xs font-medium opacity-70">from</span>
+              <Price value={price} />
+            </span>
+          ) : (
+            <Price value={price} was={wasPrice(product.category, product.customOnly)} stacked className="shrink-0 text-lg font-semibold" />
+          ))}
       </div>
 
       {quickAdd && (

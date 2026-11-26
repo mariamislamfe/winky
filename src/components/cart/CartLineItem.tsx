@@ -6,10 +6,11 @@ import { ProductVisual } from "@/components/art/ProductVisual";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { useCatalog } from "@/components/catalog/CatalogProvider";
 import { Price } from "@/components/shop/Price";
-import { linePrice, wasPrice } from "@/lib/catalog";
+import { isCustomCategory, linePrice, productHref, wasPrice } from "@/lib/catalog";
 import { useCart } from "@/lib/cart";
 import { describeCustom } from "@/lib/describe";
 import { modelLabel } from "@/lib/models";
+import { posterLabel } from "@/lib/posters";
 import type { CartLine } from "@/lib/types";
 
 export function CartLineItem({ line, onNavigate }: { line: CartLine; onNavigate?: () => void }) {
@@ -18,7 +19,8 @@ export function CartLineItem({ line, onNavigate }: { line: CartLine; onNavigate?
   const product = get(line.slug);
   if (!product) return null;
   const unit = linePrice(line, products);
-  const href = line.custom ? `/customize?product=${product.category}` : `/shop/${product.slug}`;
+  const href = line.custom ? `/customize?product=${product.category}` : productHref(product);
+  const name = line.custom ? `Custom ${product.category === "tote" ? "tote" : "case"}` : product.name;
 
   return (
     <motion.li
@@ -32,21 +34,28 @@ export function CartLineItem({ line, onNavigate }: { line: CartLine; onNavigate?
         className="flex h-24 w-20 shrink-0 items-center justify-center rounded-2xl p-2 sm:h-28 sm:w-24"
         style={{ background: product.stage }}
       >
-        <ProductVisual product={product} custom={line.custom} decorative sizes="96px" className="size-full" />
+        <ProductVisual product={product} custom={line.custom} poster={line.poster} decorative sizes="96px" className="size-full" />
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-start justify-between gap-3">
           <Link href={href} onClick={onNavigate} className="-my-2.5 inline-block py-2.5 font-semibold leading-tight hover:underline">
-            {line.custom ? `Custom ${product.category === "tote" ? "tote" : "case"}` : product.name}
+            {name}
           </Link>
           {unit == null ? (
             <span className="shrink-0 font-semibold">Price TBA</span>
           ) : (
-            <Price value={unit * line.quantity} was={(wasPrice(product.category, !!line.custom) ?? 0) * line.quantity} stacked className="shrink-0 font-semibold" />
+            <Price value={unit * line.quantity} was={(wasPrice(product.category, !!line.custom, line.variant) ?? 0) * line.quantity} stacked className="shrink-0 font-semibold" />
           )}
         </div>
-        {line.variant && <p className="text-sm opacity-75">For {modelLabel(line.variant)}</p>}
-        {line.custom && (
+        {line.poster ? (
+          <p className="text-sm opacity-75">
+            {posterLabel(line.poster)}
+            {line.poster.image && <span className="block truncate">Your picture: {line.poster.image.name}</span>}
+          </p>
+        ) : (
+          line.variant && <p className="text-sm opacity-75">For {modelLabel(line.variant)}</p>
+        )}
+        {line.custom && isCustomCategory(product.category) && (
           <dl className="text-sm leading-snug opacity-75">
             {describeCustom(line.custom, product.category).map((r) => (
               <div key={r.k} className="flex gap-1.5">
@@ -61,14 +70,14 @@ export function CartLineItem({ line, onNavigate }: { line: CartLine; onNavigate?
             size="sm"
             value={line.quantity}
             onChange={(n) => setQuantity(line.id, n)}
-            label={`Quantity for ${product.name}`}
+            label={`Quantity for ${name}`}
           />
           <button
             type="button"
             onClick={() => remove(line.id)}
             className="min-h-10 rounded-full px-3 text-sm font-medium underline-offset-4 hover:underline"
           >
-            Remove<span className="sr-only"> {product.name}</span>
+            Remove<span className="sr-only"> {name}</span>
           </button>
         </div>
       </div>

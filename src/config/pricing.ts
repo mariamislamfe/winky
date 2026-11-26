@@ -1,4 +1,4 @@
-import type { Category } from "@/lib/types";
+import type { CustomCategory } from "@/lib/types";
 
 /**
  * Prices in minor units (piasters): 12000 = EGP 120.
@@ -14,12 +14,12 @@ export const PRICING = {
   customBase: {
     tote: 45000,
     case: CASE_PRICE,
-  } satisfies Record<Category, number>,
+  } satisfies Record<CustomCategory, number>,
   /** Added once per customized item: a custom case is 120 + 30 = EGP 150 */
   customizationFee: {
     tote: 10000,
     case: 3000,
-  } satisfies Record<Category, number>,
+  } satisfies Record<CustomCategory, number>,
 } as const;
 
 /**
@@ -28,3 +28,15 @@ export const PRICING = {
  */
 export const COMPARE_AT = { case: 20000, customCase: 25000 } as const;
 
+
+/**
+ * Extra on top of the case price for phones whose cases cost us more:
+ * an iPhone 17 Pro case is 120 + 24 = EGP 144 (custom 174). Applies to the
+ * crossed-out "was" price too, so the saving stays the same.
+ */
+export const MODEL_SURCHARGE: Record<string, number> = {
+  "iPhone 17 Pro": 2400,
+  "iPhone 17 Pro Max": 2400,
+};
+
+export const modelSurcharge = (model?: string) => (model ? (MODEL_SURCHARGE[model] ?? 0) : 0);

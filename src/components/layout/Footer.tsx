@@ -27,6 +27,17 @@ export function Footer() {
       </div>
       <div className="mx-auto flex max-w-[1400px] flex-col gap-3 border-t border-milk/15 px-5 py-6 text-sm text-milk/75 md:flex-row md:items-center md:justify-between md:px-10">
         <p>© {SITE.name}</p>
+        <p dir="ltr">
+          Made by{" "}
+          <a
+            href="https://www.instagram.com/websity.eg/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold underline-offset-4 hover:text-gum hover:underline"
+          >
+            Websity
+          </a>
+        </p>
       </div>
       <p
         aria-hidden

@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { CASE_DESCRIPTION, DEFAULT_STAGE, PRODUCT_IMAGE } from "@/config/catalog";
+import { POSTER_FROM_PRICE } from "@/config/posters";
 import { CASE_PRICE } from "@/config/pricing";
 import { luminance } from "@/lib/color";
 import type { Category, Product, ProductImage } from "@/lib/types";
@@ -54,10 +55,12 @@ export function parseProductForm(form: FormData) {
     : [...new Set(form.getAll("models").map((m) => String(m).trim().slice(0, 60)).filter(Boolean))].slice(0, 300);
 
   if (!name) errors.name = "Give the product a name.";
-  if (category !== "tote" && category !== "case") errors.category = "Choose tote bag or phone case.";
-  // Phone cases all cost CASE_PRICE (config/pricing.ts); only totes take the price typed here
-  const price = category === "case" ? CASE_PRICE / 100 : Number(priceRaw);
-  if (category !== "case" && (!priceRaw || !Number.isFinite(price) || price <= 0)) {
+  if (category !== "tote" && category !== "case" && category !== "poster") errors.category = "Choose phone case, poster or tote bag.";
+  // Phone cases all cost CASE_PRICE (config/pricing.ts) and posters are priced by
+  // size (config/posters.ts); only totes take the price typed here
+  const fixedPrice = category === "case" ? CASE_PRICE : category === "poster" ? POSTER_FROM_PRICE : null;
+  const price = fixedPrice != null ? fixedPrice / 100 : Number(priceRaw);
+  if (fixedPrice == null && (!priceRaw || !Number.isFinite(price) || price <= 0)) {
     errors.price = "Enter a price above 0, like 450 or 450.50.";
   }
   if (!images) errors.images = "Something went wrong with the photos. Remove them and upload again.";
@@ -68,7 +71,7 @@ export function parseProductForm(form: FormData) {
   }
 
   // Any colour: the preset ones or one added with the colour picker
-  const stage = /^#[0-9A-F]{6}$/.test(stageRaw) ? stageRaw : DEFAULT_STAGE[category === "case" ? "case" : "tote"];
+  const stage = /^#[0-9A-F]{6}$/.test(stageRaw) ? stageRaw : DEFAULT_STAGE[category === "case" || category === "poster" ? category : "tote"];
 
   return {
     errors,

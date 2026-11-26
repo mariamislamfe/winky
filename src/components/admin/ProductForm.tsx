@@ -6,6 +6,8 @@ import { useActionState, useEffect, useRef, useState, type ReactNode } from "rea
 import { addStageColor, removeStageColor, saveProduct, type SaveState } from "@/app/admin/actions";
 import { CaseMockup } from "@/components/art/CaseMockup";
 import { ToteMockup } from "@/components/art/ToteMockup";
+import { PosterArt } from "@/components/posters/PosterArt";
+import { POSTER_SIZES } from "@/config/posters";
 import { CASE_DESCRIPTION, DEFAULT_STAGE, PHONE_MODELS, PRODUCT_IMAGE, STAGE_COLORS } from "@/config/catalog";
 import { CASE_PRICE, PRICING } from "@/config/pricing";
 import { SITE } from "@/config/site";
@@ -18,10 +20,13 @@ type Upload = { id: string; name: string; error?: string };
 
 export function ProductForm({ product, customColors = [] }: { product?: Product; customColors?: string[] }) {
   const [state, action, saving] = useActionState<SaveState, FormData>(saveProduct, {});
-  const [category, setCategory] = useState<Category>(product?.category ?? "tote");
+  const [category, setCategory] = useState<Category>(product?.category ?? "case");
   const [images, setImages] = useState<ProductImage[]>(product?.images ?? []);
   const [uploads, setUploads] = useState<Upload[]>([]);
-  const [stage, setStage] = useState(product?.stage ?? DEFAULT_STAGE.tote);
+  const [stage, setStage] = useState(product?.stage ?? DEFAULT_STAGE[product?.category ?? "case"]);
+  // Totes are offered while they're shown in the store, or when editing one
+  const categories: Category[] =
+    SITE.hideTotes && product?.category !== "tote" ? ["case", "poster"] : ["case", "poster", "tote"];
   const [stageTouched, setStageTouched] = useState(Boolean(product));
   const [colors, setColors] = useState(customColors);
   const colorPickerRef = useRef<HTMLInputElement>(null);
@@ -67,7 +72,8 @@ export function ProductForm({ product, customColors = [] }: { product?: Product;
         const res = await fetch("/api/admin/upload", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fileId, name: file.name }),
+          // Poster designs are printed edge to edge, so their background stays
+          body: JSON.stringify({ fileId, name: file.name, keepBackground: category === "poster" }),
         });
         const json = await res.json();
         if (!res.ok) throw new Error(json.error ?? "Upload failed.");
@@ -115,18 +121,26 @@ export function ProductForm({ product, customColors = [] }: { product?: Product;
         </p>
       )}
 
-      <Card title="What is it?" hint="This decides where it shows up: the tote rail or the phone case hand on the homepage, and its shop category.">
-        <div role="radiogroup" aria-label="Product type" className="grid grid-cols-2 gap-3">
-          {(["tote", "case"] as const).map((c) => (
+      <Card title="What is it?" hint="This decides where it shows up: the phone case hand or the poster wall on the homepage, and its shop category.">
+        <div role="radiogroup" aria-label="Product type" className="grid gap-3 sm:grid-cols-3">
+          {categories.map((c) => (
             <label key={c} className="cursor-pointer">
               <input type="radio" name="category" value={c} checked={category === c} onChange={() => switchCategory(c)} className="peer sr-only" />
               <span className="flex h-full items-center gap-4 rounded-[22px] p-4 ring-2 ring-grape/15 transition-all peer-checked:bg-grape peer-checked:text-milk peer-checked:ring-grape peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-grape hover:ring-grape/40">
                 <span className="grid h-20 w-14 shrink-0 place-items-center">
-                  {c === "tote" ? <ToteMockup color="#F4E6D4" className="h-full w-auto" /> : <CaseMockup color="#FFE3EE" className="h-full w-auto" />}
+                  {c === "tote" ? (
+                    <ToteMockup color="#F4E6D4" className="h-full w-auto" />
+                  ) : c === "poster" ? (
+                    <PosterArt options={{ size: "30x40", frame: "black" }} blank className="h-full w-auto" />
+                  ) : (
+                    <CaseMockup color="#FFE3EE" className="h-full w-auto" />
+                  )}
                 </span>
                 <span>
-                  <span className="font-display block text-2xl leading-none">{c === "tote" ? "Tote bag" : "Phone case"}</span>
-                  <span className="mt-1 block text-sm opacity-75">{c === "tote" ? "Shows on the tote rail" : "Needs phone models"}</span>
+                  <span className="font-display block text-2xl leading-none">{c === "tote" ? "Tote bag" : c === "poster" ? "Poster" : "Phone case"}</span>
+                  <span className="mt-1 block text-sm opacity-75">
+                    {c === "tote" ? "Shows on the tote rail" : c === "poster" ? "Hangs on the poster wall" : "Needs phone models"}
+                  </span>
                 </span>
               </span>
             </label>
@@ -135,7 +149,14 @@ export function ProductForm({ product, customColors = [] }: { product?: Product;
         <FieldError msg={errors.category} />
       </Card>
 
-      <Card title="Photos" hint="The first photo is the main one. Shoot the product on a plain white background (or upload a PNG with no background): the white is removed and the photo cropped to the product automatically. Use the original photo, not one sent through WhatsApp, at least 1200 px tall.">
+      <Card
+        title={category === "poster" ? "Design" : "Photos"}
+        hint={
+          category === "poster"
+            ? "The first image is the poster design itself: upload the flat artwork (no mockup, no frame). It's kept exactly as it is and shown in a frame on the poster wall, cropped to each size. Portrait artwork hangs upright, landscape artwork sideways. Add room photos after it if you like."
+            : "The first photo is the main one. Shoot the product on a plain white background (or upload a PNG with no background): the white is removed and the photo cropped to the product automatically. Use the original photo, not one sent through WhatsApp, at least 1200 px tall."
+        }
+      >
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {images.map((img, i) => (
             <li key={img.src} className="relative overflow-hidden rounded-2xl ring-2 ring-grape/10" style={{ background: stage }}>
@@ -213,7 +234,17 @@ export function ProductForm({ product, customColors = [] }: { product?: Product;
             <input id="name" name="name" defaultValue={product?.name} maxLength={80} required className={input} aria-invalid={!!errors.name} onChange={() => touch("name")} />
           </Field>
 
-          {category === "case" ? (
+          {category === "poster" ? (
+            <Field label={`Price (${SITE.currency})`} htmlFor="price" hint="Posters are priced by size, the same for every design and frame. Set once for all posters.">
+              <p id="price" className="flex flex-wrap gap-2">
+                {POSTER_SIZES.map((s) => (
+                  <span key={s.id} className="rounded-full bg-grape/5 px-3 py-1.5 text-sm font-semibold tabular-nums">
+                    {s.w}×{s.h} cm: {formatPrice(s.price)}
+                  </span>
+                ))}
+              </p>
+            </Field>
+          ) : category === "case" ? (
             <Field
               label={`Price (${SITE.currency})`}
               htmlFor="price"
@@ -246,7 +277,9 @@ export function ProductForm({ product, customColors = [] }: { product?: Product;
             hint={
               category === "case"
                 ? "Leave empty to use the standard case description (shown faded below). Write here only to replace it for this case."
-                : "Materials, size, care: whatever a customer should know. Leave a blank line between paragraphs."
+                : category === "poster"
+                  ? "Optional: the story behind the design, the paper, care. Leave a blank line between paragraphs."
+                  : "Materials, size, care: whatever a customer should know. Leave a blank line between paragraphs."
             }
           >
             <textarea

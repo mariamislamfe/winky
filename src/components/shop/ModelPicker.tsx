@@ -2,6 +2,8 @@
 
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { OTHER_MODEL, OTHER_MODEL_PREFIX, PHONE_MODEL_GROUPS } from "@/config/catalog";
+import { modelSurcharge } from "@/config/pricing";
+import { formatPrice } from "@/lib/format";
 import { modelLabel, searchModels } from "@/lib/models";
 
 const NOT_LISTED = "\u0000not-listed";
@@ -39,7 +41,8 @@ export function ModelPicker({
       .map((brand) => ({ brand, items: results.filter((m) => (brandOf.get(m) ?? "More") === brand) }))
       .filter((s) => s.items.length);
   }, [query, results]);
-  const options = [...sections.flatMap((s) => s.items), NOT_LISTED];
+  // "My phone isn't listed" comes first, then the models in the order they're shown
+  const options = [NOT_LISTED, ...sections.flatMap((s) => s.items)];
 
   const choose = (option: string) => {
     if (option === NOT_LISTED) {
@@ -146,7 +149,7 @@ export function ModelPicker({
         onMouseDown={(e) => e.preventDefault()}
         onMouseMove={() => i !== active && setActive(i)}
         onClick={() => choose(m)}
-        className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-1.5 aria-selected:bg-grape/10 ${notListed ? "mt-1 border-t-2 border-grape/10 font-semibold" : ""}`}
+        className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-1.5 aria-selected:bg-grape/10 ${notListed ? "mb-1 border-b-2 border-grape/10 font-semibold" : ""}`}
       >
         {notListed ? (
           <span>
@@ -155,10 +158,15 @@ export function ModelPicker({
         ) : (
           <>
             <span>{m}</span>
-            {query.trim() && brandOf.get(m) && (
-              <span aria-hidden className="shrink-0 text-xs opacity-60">
-                {brandOf.get(m)}
-              </span>
+            {modelSurcharge(m) > 0 ? (
+              <span className="shrink-0 text-xs font-semibold opacity-75">+{formatPrice(modelSurcharge(m))}</span>
+            ) : (
+              query.trim() &&
+              brandOf.get(m) && (
+                <span aria-hidden className="shrink-0 text-xs opacity-60">
+                  {brandOf.get(m)}
+                </span>
+              )
             )}
           </>
         )}
@@ -185,7 +193,8 @@ export function ModelPicker({
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
-          setActive(0);
+          // While searching, Enter picks the best match (option 0 is "My phone isn't listed")
+          setActive(e.target.value.trim() && searchModels(models, e.target.value).length ? 1 : 0);
           listRef.current?.scrollTo({ top: 0 });
         }}
         onKeyDown={onKeyDown}
@@ -204,6 +213,7 @@ export function ModelPicker({
         aria-label="Phone models"
         className="mt-2 max-h-72 overflow-y-auto overscroll-contain rounded-2xl bg-white p-1.5 ring-2 ring-grape/10"
       >
+        {option(NOT_LISTED)}
         {sections.map((s) =>
           s.brand ? (
             <li key={s.brand} role="presentation">
@@ -219,7 +229,6 @@ export function ModelPicker({
             No model matches “{query.trim()}”.
           </li>
         )}
-        {option(NOT_LISTED)}
       </ul>
     </div>
   );

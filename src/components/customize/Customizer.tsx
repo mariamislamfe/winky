@@ -7,7 +7,10 @@ import { CaseMockup } from "@/components/art/CaseMockup";
 import { ToteMockup } from "@/components/art/ToteMockup";
 import { AddToBagButton } from "@/components/shop/AddToBagButton";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
-import { PRICING } from "@/config/pricing";
+import { modelSurcharge, PRICING } from "@/config/pricing";
+import { SITE } from "@/config/site";
+import Link from "next/link";
+import { PosterArt } from "@/components/posters/PosterArt";
 import {
   CUSTOM_TEXT,
   MAX_LAYERS,
@@ -26,7 +29,7 @@ import { formatPrice } from "@/lib/format";
 import { prepareUpload, UploadError } from "@/lib/image";
 import { clamp, LIMITS, newImageLayer, newTextLayer, normalizeAngle } from "@/lib/layers";
 import { modelLabel } from "@/lib/models";
-import type { Category, Customization, DesignLayer } from "@/lib/types";
+import type { CustomCategory, Customization, DesignLayer } from "@/lib/types";
 import { uploadFile } from "@/lib/upload";
 import { DesignCanvas, GEOMETRY } from "./DesignCanvas";
 
@@ -41,7 +44,7 @@ async function uploadOriginal(file: File): Promise<string> {
 
 function initialState(params: URLSearchParams) {
   // Phone cases unless a tote was asked for and totes can be ordered
-  const category: Category = params.get("product") === "tote" && !comingSoon("tote") ? "tote" : "case";
+  const category: CustomCategory = params.get("product") === "tote" && !comingSoon("tote") ? "tote" : "case";
   const rawText = (params.get("text") ?? "").slice(0, CUSTOM_TEXT.maxLength).trim();
   const color = params.get("color");
   const textColor = TEXT_COLORS.some((c) => c.id === color) ? (color as TextColorId) : "grape";
@@ -54,7 +57,7 @@ export function Customizer() {
   const params = useSearchParams();
   const reduce = useReducedMotion();
   const [initial] = useState(() => initialState(new URLSearchParams(params.toString())));
-  const [category, setCategory] = useState<Category>(initial.category);
+  const [category, setCategory] = useState<CustomCategory>(initial.category);
   const [baseId, setBaseId] = useState(initial.baseId);
   const [layers, setLayers] = useState<DesignLayer[]>(initial.layers);
   const [selectedId, setSelectedId] = useState<string | null>(initial.layers[0]?.id ?? null);
@@ -70,7 +73,8 @@ export function Customizer() {
   const custom: Customization = { baseId, layers };
   const product = CUSTOM_BASES[category];
   const fee = PRICING.customizationFee[category];
-  const unit = product.price + fee;
+  const surcharge = category === "case" ? modelSurcharge(model) : 0;
+  const unit = product.price + surcharge + fee;
   const selected = layers.find((l) => l.id === selectedId) ?? null;
   const full = layers.length >= MAX_LAYERS;
   const area = GEOMETRY[category].area;
@@ -91,7 +95,7 @@ export function Customizer() {
       return next;
     });
 
-  const switchCategory = (c: Category) => {
+  const switchCategory = (c: CustomCategory) => {
     if (c === category) return;
     setCategory(c);
     setBaseId(PLAIN_BASES[c][0].id);
@@ -197,7 +201,7 @@ export function Customizer() {
       <div className="flex flex-col gap-9">
         <Step title="What are we making?">
           <div className="grid grid-cols-2 gap-3">
-            {(["case", "tote"] as const).map((c) => (
+            {(SITE.hideTotes ? (["case"] as const) : (["case", "tote"] as const)).map((c) => (
               <label key={c} className={comingSoon(c) ? "cursor-not-allowed" : "cursor-pointer"}>
                 <input
                   type="radio"
@@ -222,6 +226,19 @@ export function Customizer() {
                 </span>
               </label>
             ))}
+            {/* Posters are made on the poster wall, so this one opens it */}
+            <Link
+              href="/posters"
+              className="flex h-full items-center gap-3 rounded-[24px] p-3 ring-2 ring-grape/15 transition-all duration-300 ease-[var(--ease-gum)] hover:ring-grape/40"
+            >
+              <span className="grid h-16 w-12 shrink-0 place-items-center">
+                <PosterArt options={{ size: "30x40", frame: "black" }} blank className="h-full w-auto" />
+              </span>
+              <span>
+                <span className="block font-semibold">Poster</span>
+                <span className="block text-sm font-medium opacity-75">On the poster wall →</span>
+              </span>
+            </Link>
           </div>
         </Step>
 
@@ -518,13 +535,19 @@ export function Customizer() {
               <span>{category === "tote" ? "Plain tote" : "Plain case"}</span>
               <span className="tabular-nums">{formatPrice(product.price)}</span>
             </div>
+            {surcharge > 0 && (
+              <div className="flex justify-between">
+                <span>{modelLabel(model)} case</span>
+                <span className="tabular-nums">+{formatPrice(surcharge)}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span>Printing your design</span>
               <span className="tabular-nums">{formatPrice(fee)}</span>
             </div>
             <div className="mt-2 flex justify-between text-xl font-bold">
               <span>Each</span>
-              <Price value={unit} was={wasPrice(category, true)} />
+              <Price value={unit} was={wasPrice(category, true, model)} />
             </div>
             <p className="mt-2 text-sm leading-snug opacity-75">
               Your original file and its exact placement are sent to us with your order for printing.

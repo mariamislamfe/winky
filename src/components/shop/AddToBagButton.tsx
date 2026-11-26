@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { comingSoon } from "@/lib/catalog";
 import { useCart } from "@/lib/cart";
-import type { Customization, Product } from "@/lib/types";
+import type { Customization, PosterOptions, Product } from "@/lib/types";
 
 /**
  * Add-to-bag with built-in feedback: the label swaps to "Added" and the
@@ -16,6 +16,7 @@ export function AddToBagButton({
   product,
   variant,
   custom,
+  poster,
   quantity = 1,
   className = "",
   disabled,
@@ -26,6 +27,8 @@ export function AddToBagButton({
   product: Product;
   variant?: string;
   custom?: Customization;
+  /** Posters: the chosen size and frame */
+  poster?: PosterOptions;
   quantity?: number;
   className?: string;
   disabled?: boolean;
@@ -56,7 +59,14 @@ export function AddToBagButton({
       </Link>
     );
   }
-  if (product.customOnly && !custom) {
+  if (product.category === "poster" && !poster) {
+    return (
+      <Link href={product.customOnly ? "/posters" : `/shop/${product.slug}`} className={`btn ${className}`}>
+        {product.customOnly ? "Make your poster" : "Choose a size"} <span className="wink-eye" aria-hidden />
+      </Link>
+    );
+  }
+  if (product.customOnly && !custom && product.category !== "poster") {
     return (
       <Link href={`/customize?product=${product.category}`} className={`btn ${className}`}>
         Start customizing <span className="wink-eye" aria-hidden />
@@ -70,7 +80,7 @@ export function AddToBagButton({
       disabled={disabled}
       style={style}
       onClick={() => {
-        add({ slug: product.slug, variant, custom, quantity }, { openDrawer });
+        add({ slug: product.slug, variant, custom, poster, quantity }, { openDrawer });
         setAdded(true);
       }}
       className={`btn overflow-hidden ${className}`}

@@ -7,7 +7,7 @@ import { TOTE_PRINT, TOTE_VIEWBOX, ToteMockup } from "@/components/art/ToteMocku
 import { colorForBase } from "@/lib/catalog";
 import { layerTitle } from "@/lib/describe";
 import { clamp, LIMITS, normalizeAngle } from "@/lib/layers";
-import type { Category, Customization, DesignLayer } from "@/lib/types";
+import type { CustomCategory as Category, Customization, DesignLayer } from "@/lib/types";
 
 export const GEOMETRY = {
   tote: { box: TOTE_VIEWBOX, area: { ...TOTE_PRINT, rx: 0 } },

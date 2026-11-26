@@ -4,6 +4,7 @@ import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import { CaseMockup } from "@/components/art/CaseMockup";
 import { ToteMockup } from "@/components/art/ToteMockup";
+import { SITE } from "@/config/site";
 import { colorForBase } from "@/lib/catalog";
 import { newTextLayer } from "@/lib/layers";
 import type { Customization } from "@/lib/types";
@@ -32,7 +33,9 @@ export function CustomizeTeaser() {
             yours.
           </h2>
           <p className="mt-5 max-w-[38ch] text-lg">
-            Got a design of your own? Put it on a tote or a phone case and see it on the product before you order.
+            {SITE.hideTotes
+              ? "Got a design of your own? Put it on a phone case and see it on the case before you order."
+              : "Got a design of your own? Put it on a tote or a phone case and see it on the product before you order."}
           </p>
           <ol className="mt-6 grid gap-2">
             {STEPS.map((step, i) => (
@@ -57,7 +60,12 @@ export function CustomizeTeaser() {
             viewport={{ once: true, margin: "-15%" }}
             transition={{ type: "spring", stiffness: 200, damping: 20 }}
           >
-            <ToteMockup color={colorForBase("plain-natural", "tote")} custom={preview("plain-natural")} className="h-auto w-full drop-shadow-[12px_14px_0_rgb(43_17_64/0.16)]" />
+            {SITE.hideTotes ? (
+              // While totes are hidden: two cases, the front one bigger
+              <CaseMockup color={colorForBase("plain-butter", "case")} custom={preview("plain-butter")} className="mx-auto h-auto w-[62%] drop-shadow-[12px_14px_0_rgb(43_17_64/0.16)]" />
+            ) : (
+              <ToteMockup color={colorForBase("plain-natural", "tote")} custom={preview("plain-natural")} className="h-auto w-full drop-shadow-[12px_14px_0_rgb(43_17_64/0.16)]" />
+            )}
           </motion.div>
           <motion.div
             className="mb-6 w-[30%] rotate-[8deg] transition-transform duration-500 ease-[var(--ease-gum)] group-hover:rotate-3 group-hover:-translate-y-2"

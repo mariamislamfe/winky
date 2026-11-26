@@ -6,7 +6,7 @@ import { PageBlink } from "@/components/layout/PageBlink";
 
 export const metadata: Metadata = {
   title: "Customize yours",
-  description: "Upload your own design, add text and place it exactly where you want on a WINKY tote bag or phone case.",
+  description: "Upload your own design, add text and place it exactly where you want on a WINKY phone case.",
 };
 
 export default function CustomizePage() {

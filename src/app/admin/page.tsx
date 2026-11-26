@@ -80,7 +80,8 @@ async function ProductList({ searchParams }: { searchParams: PageProps<"/admin">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-lg font-semibold">{p.name}</p>
                 <p className="text-sm opacity-75">
-                  {CATEGORY_LABEL[p.category].one}, {formatPrice(p.price)}
+                  {CATEGORY_LABEL[p.category].one}, {p.category === "poster" ? "from " : ""}
+                  {formatPrice(p.price)}
                   {p.category === "case" &&
                     (p.models.length ? `, ${p.models.length} ${p.models.length === 1 ? "model" : "models"}` : ", all models")}
                 </p>

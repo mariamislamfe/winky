@@ -3,7 +3,7 @@
  */
 export const SITE = {
   name: "WINKY",
-  tagline: "Phone cases and tote bags that wink back.",
+  tagline: "Phone cases and posters that wink back.",
   /** ISO 4217 currency code */
   currency: "EGP",
   locale: "en-US",
@@ -14,6 +14,12 @@ export const SITE = {
    * refuses them. Set to false to start selling totes.
    */
   totesComingSoon: true,
+  /**
+   * Hides tote bags from the store completely for now: home, shop, menu,
+   * customizer and checkout. Set to false to show them again (labelled
+   * "Coming soon" while totesComingSoon is true).
+   */
+  hideTotes: true,
   /** Meta (Facebook/Instagram) Pixel for ads, on the storefront only. Empty turns it off. */
   metaPixelId: "1706272377584823",
 } as const;
@@ -21,7 +27,7 @@ export const SITE = {
 /** Primary navigation, shared by header, mobile menu and footer. */
 export const NAV_LINKS = [
   { href: "/shop", label: "Shop all" },
-  { href: "/shop?category=tote", label: "Tote bags" },
   { href: "/shop?category=case", label: "Phone cases" },
+  { href: "/posters", label: "Posters" },
   { href: "/customize", label: "Customize" },
 ] as const;

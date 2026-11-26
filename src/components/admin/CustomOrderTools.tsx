@@ -9,7 +9,7 @@ import { ToteMockup, TOTE_PRINT } from "@/components/art/ToteMockup";
 import { PRINT_AREA_CM } from "@/config/customization";
 import { PRINT_DPI, PRINT_FILE_DEFAULT_WIDTH_PX } from "@/config/orders";
 import { colorForBase } from "@/lib/catalog";
-import type { Category, Customization } from "@/lib/types";
+import type { CustomCategory as Category, Customization } from "@/lib/types";
 
 const AREA = { tote: TOTE_PRINT, case: CASE_PRINT } as const;
 

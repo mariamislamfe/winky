@@ -42,7 +42,7 @@ export function MobileMenu({ open, onClose }: { open: boolean; onClose: () => vo
         ))}
       </nav>
       <p className="px-6 pb-[max(2rem,env(safe-area-inset-bottom))] text-lg font-medium">
-        Phone cases and tote bags that wink back.
+        Phone cases and posters that wink back.
       </p>
     </Sheet>
   );

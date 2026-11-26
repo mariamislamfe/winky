@@ -13,7 +13,7 @@ import sharp from "sharp";
  *
  * Photos on coloured, busy or gradient backgrounds are kept as they are.
  */
-export async function processProductPhoto(input: Buffer, maxPx: number) {
+export async function processProductPhoto(input: Buffer, maxPx: number, { keepBackground = false } = {}) {
   const { data, info } = await sharp(input)
     .rotate()
     .resize({ width: maxPx, height: maxPx, fit: "inside", withoutEnlargement: true })
@@ -22,8 +22,9 @@ export async function processProductPhoto(input: Buffer, maxPx: number) {
     .toBuffer({ resolveWithObject: true });
   const { width, height } = info;
 
-  if (transparentEdgeShare(data, width, height) < 0.3) removePlainBackground(data, width, height);
-  const cutout = transparentEdgeShare(data, width, height) >= 0.3;
+  // Poster designs are printed edge to edge: their white is part of the design
+  if (!keepBackground && transparentEdgeShare(data, width, height) < 0.3) removePlainBackground(data, width, height);
+  const cutout = !keepBackground && transparentEdgeShare(data, width, height) >= 0.3;
 
   let image = sharp(data, { raw: { width, height, channels: 4 } });
   let size = { width, height };
