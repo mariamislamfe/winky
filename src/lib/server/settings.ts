@@ -4,12 +4,14 @@ import { cacheLife, cacheTag } from "next/cache";
 import { STAGE_COLORS } from "@/config/catalog";
 import { EXPENSE_CATEGORIES } from "@/config/finance";
 import { GOVERNORATES, type DeliveryFees } from "@/config/orders";
+import { SITE } from "@/config/site";
 import type { FinanceEntry, NewFinanceEntry } from "@/lib/finance";
 import { storage } from "./supabase";
 
 /**
  * Small store-wide settings saved from the dashboard (custom showcase
- * colours, delivery fees, push notification keys and phones, finance entries), kept as JSON files in the private "settings"
+ * colours, delivery fees, push notification keys and phones, finance entries,
+ * Meta Pixel IDs), kept as JSON files in the private "settings"
  * bucket (no database table needed).
  */
 const STAGE_COLORS_FILE = "stage-colors.json";
@@ -177,4 +179,31 @@ export async function setOutsideSaleOwed(id: string, owed: number) {
 
 export async function removeFinanceEntry(id: string) {
   await writeJson(FINANCE_FILE, (await readFinanceEntries()).filter((e) => e.id !== id));
+}
+
+// ── Meta Pixel ───────────────────────────────────────────────────
+
+const META_PIXELS_FILE = "meta-pixels.json";
+export const MAX_META_PIXELS = 5;
+export const PIXEL_ID = /^\d{5,20}$/;
+
+/**
+ * Meta Pixel IDs set in the dashboard (Store settings). Until they're saved
+ * the first time, the store's original pixel (SITE.metaPixelId) is used.
+ * An empty list turns tracking off.
+ */
+export async function readMetaPixelIds(): Promise<string[]> {
+  const list = await readJson(META_PIXELS_FILE);
+  if (!Array.isArray(list)) return SITE.metaPixelId ? [SITE.metaPixelId] : [];
+  return list.filter((id): id is string => typeof id === "string" && PIXEL_ID.test(id)).slice(0, MAX_META_PIXELS);
+}
+
+export const writeMetaPixelIds = (ids: string[]) => writeJson(META_PIXELS_FILE, ids);
+
+/** Pixel IDs for the storefront, cached until they're saved again. */
+export async function getMetaPixelIds(): Promise<string[]> {
+  "use cache";
+  cacheTag(SETTINGS_TAG);
+  cacheLife("minutes");
+  return readMetaPixelIds();
 }

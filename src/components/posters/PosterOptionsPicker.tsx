@@ -19,12 +19,14 @@ export function PosterOptionsPicker({
   compact?: boolean;
 }) {
   const id = useId();
-  const gap = compact ? "mt-4" : "mt-7";
+  const gap = compact ? "mt-3" : "mt-7";
+  const chip = compact ? chipSmall : chipBase;
+  const legend = compact ? "text-sm font-semibold" : "font-semibold";
   return (
     <div>
       <fieldset>
-        <legend className="font-semibold">Size</legend>
-        <div className="mt-2 flex flex-wrap gap-2">
+        <legend className={legend}>Size</legend>
+        <div className={`${compact ? "mt-1.5 gap-1.5" : "mt-2 gap-2"} flex flex-wrap`}>
           {POSTER_SIZES.map((s) => (
             <label key={s.id} className="cursor-pointer">
               <input
@@ -46,8 +48,8 @@ export function PosterOptionsPicker({
       </fieldset>
 
       <fieldset className={gap}>
-        <legend className="font-semibold">Frame</legend>
-        <div className="mt-2 flex flex-wrap gap-2">
+        <legend className={legend}>Frame</legend>
+        <div className={`${compact ? "mt-1.5 gap-1.5" : "mt-2 gap-2"} flex flex-wrap`}>
           {POSTER_FRAMES.map((f) => (
             <label key={f.id} className="cursor-pointer">
               <input
@@ -75,8 +77,8 @@ export function PosterOptionsPicker({
       </fieldset>
 
       <fieldset className={gap}>
-        <legend className="font-semibold">Hang it</legend>
-        <div className="mt-2 flex flex-wrap gap-2">
+        <legend className={legend}>Hang it</legend>
+        <div className={`${compact ? "mt-1.5 gap-1.5" : "mt-2 gap-2"} flex flex-wrap`}>
           {([false, true] as const).map((landscape) => (
             <label key={String(landscape)} className="cursor-pointer">
               <input
@@ -98,5 +100,6 @@ export function PosterOptionsPicker({
   );
 }
 
-const chip =
+const chipBase =
   "flex min-h-11 items-center gap-2 rounded-full bg-white px-4 font-semibold ring-2 ring-grape/15 transition-colors peer-checked:bg-grape peer-checked:text-milk peer-checked:ring-grape peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-grape hover:ring-grape/40";
+const chipSmall = chipBase.replace("min-h-11", "min-h-9").replace("px-4", "px-3 text-sm");

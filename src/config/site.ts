@@ -20,7 +20,10 @@ export const SITE = {
    * "Coming soon" while totesComingSoon is true).
    */
   hideTotes: true,
-  /** Meta (Facebook/Instagram) Pixel for ads, on the storefront only. Empty turns it off. */
+  /**
+   * The store's first Meta Pixel: used until Pixel IDs are saved in the
+   * dashboard (Settings), which then decide. Not read anywhere else.
+   */
   metaPixelId: "1706272377584823",
 } as const;
 

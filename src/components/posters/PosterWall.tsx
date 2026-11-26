@@ -2,68 +2,90 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
-import { useCallback, useEffect, useReducer, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useCatalog } from "@/components/catalog/CatalogProvider";
-import { DEFAULT_POSTER, MAX_WALL_POSTERS, POSTER_FROM_PRICE, WALL_CM, WALL_COLORS } from "@/config/posters";
+import { DEFAULT_POSTER, MAX_WALL_POSTERS, POSTER_FROM_PRICE, ROOMS, WALL_CM, WALL_PAINTS, type RoomId } from "@/config/posters";
 import { SAMPLE_POSTERS } from "@/data/sample-posters";
 import { CUSTOM_POSTER } from "@/lib/catalog";
 import { useCart } from "@/lib/cart";
+import { luminance } from "@/lib/color";
 import { formatPrice } from "@/lib/format";
 import { landscapeFor, posterFrame, posterPrice, sizeLabel } from "@/lib/posters";
 import type { Product } from "@/lib/types";
-import { arrange, clampOnWall, freeSpot, newWallId, outerCm, readWall, writeWall, type WallItem } from "@/lib/wall";
+import {
+  arrange,
+  clampOnWall,
+  DEFAULT_WALL,
+  freeSpot,
+  nearestFree,
+  newWallId,
+  outerCm,
+  overlapsAny,
+  readWall,
+  slide,
+  writeWall,
+  type WallItem,
+} from "@/lib/wall";
 import { PosterArt } from "./PosterArt";
 import { PosterOptionsPicker } from "./PosterOptionsPicker";
+import { Room } from "./Room";
 import { YourPosterSheet, type YourPoster } from "./YourPosterSheet";
 
-type WallView = { items: WallItem[]; paint: string; hydrated: boolean; storageFull: boolean };
+type WallView = { items: WallItem[]; paint: string; room: RoomId; hydrated: boolean; storageFull: boolean };
 type WallAction =
-  | { type: "hydrate"; items: WallItem[]; paint: string }
+  | { type: "hydrate"; items: WallItem[]; paint: string; room: RoomId }
   | { type: "items"; update: (list: WallItem[]) => WallItem[] }
   | { type: "paint"; paint: string }
+  | { type: "room"; room: RoomId }
   | { type: "saved"; ok: boolean };
 
 function wallReducer(state: WallView, action: WallAction): WallView {
   switch (action.type) {
     case "hydrate":
-      return { ...state, items: action.items, paint: action.paint, hydrated: true };
+      return { ...state, items: action.items, paint: action.paint, room: action.room, hydrated: true };
     case "items":
       return { ...state, items: action.update(state.items) };
     case "paint":
       return { ...state, paint: action.paint };
+    case "room":
+      return { ...state, room: action.room };
     case "saved":
       return state.storageFull === !action.ok ? state : { ...state, storageFull: !action.ok };
   }
 }
 
+type Tab = "designs" | "poster" | "room";
+
 /**
- * The poster wall: customers hang designs (ours or their own picture) on a
- * wall drawn to scale with a sofa for reference, drag them into place, try
- * sizes and frames, then put the whole wall in the bag.
+ * The poster wall, all on one screen: the wall (drawn to scale in a living
+ * room, bedroom or office) beside a panel to pick designs, change the
+ * selected poster and paint the wall, with the total and "Add all to bag"
+ * always in view. Posters are dragged around and can touch but never overlap.
  */
 export function PosterWall({ page = false }: { page?: boolean }) {
   const { byCategory } = useCatalog();
-  const { add } = useCart();
+  const { add, open: openBag } = useCart();
   const reduce = useReducedMotion();
   const live = byCategory("poster");
   // Illustrated samples until the first real poster is published
   const designs = live.length ? live : SAMPLE_POSTERS;
   const usingSamples = !live.length;
 
-  const [{ items, paint, hydrated, storageFull }, dispatch] = useReducer(wallReducer, {
+  const [{ items, paint, room, hydrated, storageFull }, dispatch] = useReducer(wallReducer, {
     items: [],
-    paint: WALL_COLORS[0].id,
+    ...DEFAULT_WALL,
     hydrated: false,
     storageFull: false,
   });
   const setItems = (update: (list: WallItem[]) => WallItem[]) => dispatch({ type: "items", update });
-  const setPaint = (id: string) => dispatch({ type: "paint", paint: id });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("designs");
   const [sheet, setSheet] = useState<{ open: boolean; editId: string | null }>({ open: false, editId: null });
   const [tidying, setTidying] = useState(false);
+  const [blockedId, setBlockedId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [added, setAdded] = useState(0);
   const wallRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; px: number; py: number; x: number; y: number } | null>(null);
 
   const productFor = useCallback(
@@ -76,7 +98,7 @@ export function PosterWall({ page = false }: { page?: boolean }) {
   useEffect(() => {
     const saved = readWall();
     if (saved) {
-      dispatch({ type: "hydrate", items: saved.items.filter((i) => productFor(i.slug)), paint: saved.paint });
+      dispatch({ type: "hydrate", ...saved, items: saved.items.filter((i) => productFor(i.slug)) });
     } else {
       const starters = designs.slice(0, 3).map((p, k): WallItem => ({
         id: newWallId(),
@@ -84,23 +106,19 @@ export function PosterWall({ page = false }: { page?: boolean }) {
         size: k === 0 ? "50x70" : "30x40",
         frame: k === 1 ? "white" : "black",
         landscape: landscapeFor(p.images[0]),
-        x: [0.5, 0.3, 0.7][k],
+        // Biggest in the middle
+        x: [1, 0, 2][k],
         y: 0.3,
       }));
-      // Biggest in the middle
-      const order = starters.length === 3 ? [starters[1], starters[0], starters[2]].map((s, k) => ({ ...s, x: k })) : starters;
-      dispatch({ type: "hydrate", items: arrange(order), paint: WALL_COLORS[0].id });
+      dispatch({ type: "hydrate", items: arrange(starters, DEFAULT_WALL.room), ...DEFAULT_WALL });
     }
-    // Start the (wider than a phone) wall scrolled to its middle
-    const el = scrollRef.current;
-    if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
     // once, after mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (hydrated) dispatch({ type: "saved", ok: writeWall({ items, paint }) });
-  }, [items, paint, hydrated]);
+    if (hydrated) dispatch({ type: "saved", ok: writeWall({ items, paint, room }) });
+  }, [items, paint, room, hydrated]);
 
   useEffect(() => {
     if (!added) return;
@@ -108,30 +126,52 @@ export function PosterWall({ page = false }: { page?: boolean }) {
     return () => clearTimeout(t);
   }, [added]);
 
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 2800);
+    return () => clearTimeout(t);
+  }, [notice]);
+
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const selectedProduct = selected ? productFor(selected.slug) : undefined;
-  const wallColor = WALL_COLORS.find((c) => c.id === paint) ?? WALL_COLORS[0];
-  const dark = wallColor.id === "night";
+  const dark = luminance(paint) < 0.3;
+  const roomInfo = ROOMS.find((r) => r.id === room) ?? ROOMS[0];
   const full = items.length >= MAX_WALL_POSTERS;
 
   const orderable = items.filter((i) => !productFor(i.slug)?.sample);
   const total = orderable.reduce((n, i) => n + posterPrice(i.size), 0);
   const samplesOnWall = items.length - orderable.length;
 
-  const update = (id: string, patch: Partial<WallItem>) =>
-    setItems((list) =>
-      list.map((i) => {
-        if (i.id !== id) return i;
-        const next = { ...i, ...patch };
-        // A bigger size or a turn can push it past the edge
-        return { ...next, ...clampOnWall(next, next.x, next.y) };
-      }),
-    );
+  /** Changes a poster's size, frame or turn; it moves aside if it would now cover another one. */
+  const reshape = (id: string, patch: Partial<WallItem>) => {
+    const current = items.find((i) => i.id === id);
+    if (!current) return;
+    const others = items.filter((i) => i.id !== id);
+    let next = { ...current, ...patch };
+    next = { ...next, ...clampOnWall(next, next.x, next.y) };
+    if (overlapsAny(next, others)) {
+      const spot = nearestFree(next, others, next.x, next.y);
+      if (!spot) {
+        setNotice(`There's no room for ${sizeLabel(next)} here. Move or remove a poster first.`);
+        return;
+      }
+      next = { ...next, ...spot };
+    }
+    setItems((list) => list.map((i) => (i.id === id ? next : i)));
+  };
 
   const hang = (item: Omit<WallItem, "id" | "x" | "y">) => {
-    if (full) return;
+    if (full) {
+      setNotice(`Your wall is full (${MAX_WALL_POSTERS} posters). Remove one to hang another.`);
+      return;
+    }
+    const spot = freeSpot(item, items);
+    if (!spot) {
+      setNotice("There's no free space left on the wall. Make a poster smaller or remove one.");
+      return;
+    }
     const id = newWallId();
-    setItems((list) => [...list, { ...item, id, ...freeSpot(item, list) }]);
+    setItems((list) => [...list, { ...item, id, ...spot }]);
     setSelectedId(id);
   };
 
@@ -145,62 +185,61 @@ export function PosterWall({ page = false }: { page?: boolean }) {
 
   const tidy = () => {
     setTidying(true);
-    setItems((list) => arrange(list));
+    setItems((list) => arrange(list, room));
     setTimeout(() => setTidying(false), 600);
   };
 
   const saveOwn = (p: YourPoster) => {
-    if (sheet.editId) update(sheet.editId, { ...p });
+    if (sheet.editId) reshape(sheet.editId, { ...p });
     else hang({ slug: CUSTOM_POSTER.slug, ...p });
     setSheet({ open: false, editId: null });
   };
 
   const addAllToBag = () => {
-    orderable.forEach((i, k) =>
+    orderable.forEach((i) =>
       add(
         {
           slug: i.slug,
           quantity: 1,
           poster: { size: i.size, frame: i.frame, ...(i.landscape ? { landscape: true } : {}), ...(i.image ? { image: i.image } : {}) },
         },
-        { openDrawer: k === orderable.length - 1 },
+        { openDrawer: false },
       ),
     );
     setAdded(orderable.length);
+    openBag();
   };
 
   // ── Dragging ──────────────────────────────────────────────────
+  const moveTo = (item: WallItem, x: number, y: number) => {
+    const others = items.filter((i) => i.id !== item.id);
+    const r = slide(item, others, x, y);
+    setBlockedId(r.blocked ? item.id : null);
+    setItems((list) => list.map((i) => (i.id === item.id ? { ...i, x: r.x, y: r.y } : i)));
+  };
   const onPointerDown = (e: PointerEvent<HTMLButtonElement>, item: WallItem) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { id: item.id, px: e.clientX, py: e.clientY, x: item.x, y: item.y };
     setSelectedId(item.id);
-    // The one you grab comes to the front
-    setItems((list) => [...list.filter((i) => i.id !== item.id), item]);
+    setTab("poster");
   };
-  const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
+  const onPointerMove = (e: PointerEvent<HTMLButtonElement>, item: WallItem) => {
     const d = drag.current;
     const rect = wallRef.current?.getBoundingClientRect();
-    if (!d || !rect) return;
-    const x = d.x + (e.clientX - d.px) / rect.width;
-    const y = d.y + (e.clientY - d.py) / rect.height;
-    setItems((list) => list.map((i) => (i.id === d.id ? { ...i, ...clampOnWall(i, x, y) } : i)));
+    if (!d || d.id !== item.id || !rect) return;
+    moveTo(item, d.x + (e.clientX - d.px) / rect.width, d.y + (e.clientY - d.py) / rect.height);
   };
   const endDrag = () => {
     drag.current = null;
+    setTimeout(() => setBlockedId(null), 500);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, item: WallItem) => {
     const step = e.shiftKey ? 0.05 : 0.01;
-    const moves: Record<string, [number, number]> = {
-      ArrowLeft: [-step, 0],
-      ArrowRight: [step, 0],
-      ArrowUp: [0, -step],
-      ArrowDown: [0, step],
-    };
+    const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (moves[e.key]) {
       e.preventDefault();
-      const [dx, dy] = moves[e.key];
-      update(item.id, { x: item.x + dx, y: item.y + dy });
+      moveTo(item, item.x + moves[e.key][0], item.y + moves[e.key][1]);
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       remove(item.id);
@@ -211,269 +250,342 @@ export function PosterWall({ page = false }: { page?: boolean }) {
   const editing = sheet.editId ? items.find((i) => i.id === sheet.editId) : null;
 
   return (
-    <section id="posters" aria-labelledby="posters-title" className={`bg-mint text-grape ${page ? "pt-[calc(var(--header-h)+2rem)] pb-16" : "py-16 md:py-20"}`}>
-      <div className="mx-auto max-w-[1400px] px-5 md:px-10">
-        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
-          <div>
-            <Heading id="posters-title" className="font-display text-[clamp(3.4rem,8vw,6.5rem)] leading-[0.82]">
+    <section
+      id="posters"
+      aria-labelledby="posters-title"
+      className="flex h-dvh min-h-[640px] flex-col bg-mint pt-[var(--header-h)] text-grape"
+    >
+      <div className="mx-auto flex min-h-0 w-full max-w-[1400px] flex-1 flex-col gap-3 px-4 pt-3 pb-4 md:px-8 md:pb-6">
+        {/* Title and rooms */}
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <div className="flex items-baseline gap-4">
+            <Heading id="posters-title" className="font-display text-[clamp(2rem,4.5vw,3.6rem)] leading-none">
               Posters
             </Heading>
-            <p className="mt-4 max-w-[46ch] text-lg font-medium opacity-85">
-              Try them on the wall before you buy. Pick designs or upload your own, drag them around, play with sizes and
-              frames, then bag the whole wall.
+            <p className="hidden text-sm font-semibold opacity-80 sm:block">
+              Hang them before you buy · from {formatPrice(POSTER_FROM_PRICE)}
             </p>
           </div>
-          <p className="text-lg font-semibold">From {formatPrice(POSTER_FROM_PRICE)}</p>
+          <div role="radiogroup" aria-label="Room" className="flex gap-1 rounded-full bg-white/60 p-1">
+            {ROOMS.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                role="radio"
+                aria-checked={room === r.id}
+                onClick={() => dispatch({ type: "room", room: r.id })}
+                className="min-h-9 rounded-full px-3 text-sm font-semibold transition-colors aria-checked:bg-grape aria-checked:text-milk md:px-4"
+              >
+                <span className="sm:hidden">{r.short}</span>
+                <span className="hidden sm:inline">{r.label}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
-          {/* The wall */}
-          <div>
-            <div ref={scrollRef} className="-mx-5 overflow-x-auto overscroll-x-contain px-5 pb-2 md:mx-0 md:px-0">
-              <div
-                ref={wallRef}
-                onPointerDown={(e) => {
-                  if (e.target === e.currentTarget) setSelectedId(null);
-                }}
-                className="relative w-full min-w-[640px] overflow-hidden rounded-[28px] shadow-[0_6px_0_rgb(43_17_64/0.15)] ring-2 ring-grape/15 select-none"
-                style={{
-                  aspectRatio: `${WALL_CM.width} / ${WALL_CM.height}`,
-                  background: `radial-gradient(120% 80% at 50% 0%, rgb(255 255 255 / ${dark ? 0.08 : 0.35}), transparent 60%), ${wallColor.hex}`,
-                  transition: "background-color .4s",
-                }}
-              >
-                <Room dark={dark} />
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-1 lg:gap-5">
+          {/* The wall: as big as fits, keeping its real proportions */}
+          <div className="grid min-h-0 place-items-center lg:[container-type:size]">
+            <div
+              ref={wallRef}
+              onPointerDown={(e) => {
+                if (e.target === e.currentTarget) setSelectedId(null);
+              }}
+              className="relative w-full overflow-hidden rounded-[22px] shadow-[0_5px_0_rgb(43_17_64/0.15)] ring-2 ring-grape/15 select-none lg:w-[min(100cqw,calc(100cqh*320/210))]"
+              style={{
+                aspectRatio: `${WALL_CM.width} / ${WALL_CM.height}`,
+                background: `radial-gradient(120% 80% at 50% 0%, rgb(255 255 255 / ${dark ? 0.08 : 0.35}), transparent 60%), ${paint}`,
+              }}
+            >
+              <Room room={room} dark={dark} />
 
-                {items.map((item) => {
-                  const product = productFor(item.slug);
-                  if (!product) return null;
-                  const { w } = outerCm(item);
-                  const isSelected = item.id === selectedId;
-                  return (
-                    <div
-                      key={item.id}
-                      className={`absolute -translate-x-1/2 -translate-y-1/2 ${isSelected ? "z-[3]" : "z-[2]"} ${
-                        tidying ? "transition-[left,top] duration-500 ease-[var(--ease-snap)]" : ""
-                      }`}
-                      style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%`, width: `${(w / WALL_CM.width) * 100}%` }}
+              {items.map((item) => {
+                const product = productFor(item.slug);
+                if (!product) return null;
+                const { w } = outerCm(item);
+                const isSelected = item.id === selectedId;
+                const blocked = item.id === blockedId;
+                return (
+                  <div
+                    key={item.id}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 ${isSelected ? "z-[3]" : "z-[2]"} ${
+                      tidying ? "transition-[left,top] duration-500 ease-[var(--ease-snap)]" : ""
+                    }`}
+                    style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%`, width: `${(w / WALL_CM.width) * 100}%` }}
+                  >
+                    <motion.button
+                      type="button"
+                      initial={reduce ? false : { scale: 0.6, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={{ type: "spring", stiffness: 420, damping: 26 }}
+                      onPointerDown={(e) => onPointerDown(e, item)}
+                      onPointerMove={(e) => onPointerMove(e, item)}
+                      onPointerUp={endDrag}
+                      onPointerCancel={endDrag}
+                      onKeyDown={(e) => onKeyDown(e, item)}
+                      onFocus={() => setSelectedId(item.id)}
+                      aria-label={`${product.name}, ${sizeLabel(item)}, ${posterFrame(item.frame).label.toLowerCase()}. Drag or use the arrow keys to move it.`}
+                      aria-pressed={isSelected}
+                      className="relative block w-full cursor-grab touch-none rounded-[3px] outline-none active:cursor-grabbing"
                     >
-                      <motion.button
-                        type="button"
-                        initial={reduce ? false : { scale: 0.6, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        transition={{ type: "spring", stiffness: 420, damping: 26 }}
-                        onPointerDown={(e) => onPointerDown(e, item)}
-                        onPointerMove={onPointerMove}
-                        onPointerUp={endDrag}
-                        onPointerCancel={endDrag}
-                        onKeyDown={(e) => onKeyDown(e, item)}
-                        onFocus={() => setSelectedId(item.id)}
-                        aria-label={`${product.name}, ${sizeLabel(item)}, ${posterFrame(item.frame).label.toLowerCase()}. Drag or use the arrow keys to move it.`}
-                        aria-pressed={isSelected}
-                        className="relative block w-full cursor-grab touch-none rounded-[3px] outline-none active:cursor-grabbing"
-                      >
-                        <PosterArt
-                          options={item}
-                          product={product}
-                          image={item.image}
-                          className="block h-auto w-full drop-shadow-[0_6px_6px_rgb(20_10_30/0.28)]"
+                      <PosterArt
+                        options={item}
+                        product={product}
+                        image={item.image}
+                        className="block h-auto w-full drop-shadow-[0_5px_5px_rgb(20_10_30/0.28)]"
+                      />
+                      {isSelected && (
+                        <span
+                          aria-hidden
+                          className={`pointer-events-none absolute -inset-[4px] rounded-md border-2 ${blocked ? "border-solid border-gum-deep" : "border-dashed border-gum"}`}
                         />
-                        {isSelected && (
-                          <span aria-hidden className="pointer-events-none absolute -inset-[6px] rounded-md border-2 border-dashed border-gum" />
-                        )}
-                      </motion.button>
-                    </div>
-                  );
-                })}
+                      )}
+                    </motion.button>
+                    {blocked && (
+                      <span className="pointer-events-none absolute -top-7 left-1/2 z-10 -translate-x-1/2 rounded-full bg-gum-deep px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap text-milk shadow">
+                        Side by side, not on top
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
 
-                {hydrated && items.length === 0 && (
-                  <p className="pointer-events-none absolute inset-x-0 top-[22%] text-center text-lg font-semibold opacity-60">
-                    Your wall is empty. Pick a design below to hang it.
-                  </p>
-                )}
-                <p className={`pointer-events-none absolute bottom-[1.5%] left-[2%] z-[4] text-xs font-semibold ${dark ? "text-milk/70" : "opacity-55"}`}>
-                  Drawn to scale: the sofa is 2 m wide
+              {hydrated && items.length === 0 && (
+                <p className={`pointer-events-none absolute inset-x-0 top-[22%] px-4 text-center font-semibold ${dark ? "text-milk/70" : "opacity-60"}`}>
+                  Your wall is empty. Pick a design to hang it.
                 </p>
-              </div>
+              )}
+              <p className={`pointer-events-none absolute bottom-[1.2%] left-[2%] z-[5] text-[10px] font-semibold md:text-xs ${dark ? "text-milk/70" : "opacity-55"}`}>
+                Drawn to scale: {roomInfo.scale.toLowerCase()}
+              </p>
+              <AnimatePresence>
+                {notice && (
+                  <motion.p
+                    role="status"
+                    initial={{ y: 12, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={{ y: 12, opacity: 0 }}
+                    className="absolute inset-x-3 bottom-[9%] z-[6] mx-auto w-fit max-w-[95%] rounded-2xl bg-grape px-4 py-2 text-center text-sm font-semibold text-milk shadow-lg"
+                  >
+                    {notice}
+                  </motion.p>
+                )}
+              </AnimatePresence>
             </div>
+          </div>
 
-            {/* Paint */}
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <span className="text-sm font-semibold">Wall colour</span>
-              {WALL_COLORS.map((c) => (
+          {/* Panel: designs / the selected poster / the room, then the total */}
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-[22px] bg-white ring-2 ring-grape/10">
+            <div role="tablist" aria-label="Poster wall" className="flex gap-1 border-b-2 border-grape/10 p-1.5">
+              {(
+                [
+                  ["designs", "Designs"],
+                  ["poster", selected ? "This poster" : "Poster"],
+                  ["room", "Wall & room"],
+                ] as const
+              ).map(([id, label]) => (
                 <button
-                  key={c.id}
+                  key={id}
                   type="button"
-                  aria-pressed={paint === c.id}
-                  aria-label={c.label}
-                  title={c.label}
-                  onClick={() => setPaint(c.id)}
-                  className="grid size-11 place-items-center rounded-full"
+                  role="tab"
+                  id={`wall-tab-${id}`}
+                  aria-selected={tab === id}
+                  aria-controls="wall-panel"
+                  onClick={() => setTab(id)}
+                  className="min-h-10 flex-1 rounded-xl px-2 text-sm font-semibold transition-colors aria-selected:bg-grape aria-selected:text-milk hover:bg-grape/10 aria-selected:hover:bg-grape"
                 >
-                  <span
-                    className={`block size-8 rounded-full ring-2 transition-transform ${paint === c.id ? "scale-110 ring-grape ring-offset-2 ring-offset-mint" : "ring-grape/20"}`}
-                    style={{ background: c.hex }}
-                  />
+                  {label}
                 </button>
               ))}
             </div>
-          </div>
 
-          {/* Selected poster + the wall's total */}
-          <div className="grid gap-4">
-            <div className="rounded-[28px] bg-white p-5 ring-2 ring-grape/10">
-              {selected && selectedProduct ? (
+            <div id="wall-panel" role="tabpanel" aria-labelledby={`wall-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 md:p-4">
+              {tab === "designs" && (
                 <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold opacity-70">On your wall</p>
-                      <h3 className="font-display mt-0.5 text-2xl leading-tight">{selectedProduct.name}</h3>
-                    </div>
-                    <p className="shrink-0 text-xl font-semibold tabular-nums">{formatPrice(posterPrice(selected.size))}</p>
-                  </div>
-                  {selectedProduct.sample && (
-                    <p className="mt-2 rounded-2xl bg-butter/70 px-3 py-2 text-sm font-medium">
-                      A sample to try the wall. Our poster designs are on the way; upload your own to order today.
-                    </p>
-                  )}
-                  <div className="mt-4">
-                    <PosterOptionsPicker
-                      compact
-                      value={selected}
-                      onChange={(o) => update(selected.id, { size: o.size, frame: o.frame, landscape: !!o.landscape })}
-                    />
-                  </div>
-                  <div className="mt-5 flex flex-wrap gap-2">
-                    {selected.image && (
-                      <button type="button" className={smallBtn} onClick={() => setSheet({ open: true, editId: selected.id })}>
-                        Change picture
-                      </button>
-                    )}
-                    {!selectedProduct.customOnly && !selectedProduct.sample && (
-                      <Link href={`/shop/${selectedProduct.slug}`} className={smallBtn}>
-                        View design
-                      </Link>
-                    )}
-                    <button type="button" className={smallBtn} onClick={() => hang({ ...selected })} disabled={full}>
-                      Duplicate
-                    </button>
-                    <button type="button" className={`${smallBtn} text-gum-deep`} onClick={() => remove(selected.id)}>
-                      Remove
-                    </button>
-                  </div>
+                  <p className="mb-3 text-sm font-medium opacity-75">
+                    {usingSamples
+                      ? "Tap a design to hang it. These are samples to try the wall; our posters are coming soon."
+                      : "Tap a design to hang it, then drag it where you like."}
+                  </p>
+                  <ul className="grid grid-cols-3 gap-2.5">
+                    <li>
+                      <DesignCard
+                        name="Your design"
+                        note="Your picture"
+                        onClick={() => setSheet({ open: true, editId: null })}
+                      >
+                        <PosterArt options={{ size: "30x40", frame: "none" }} blank className="h-full w-auto drop-shadow-[0_3px_4px_rgb(20_10_30/0.18)]" />
+                      </DesignCard>
+                    </li>
+                    {designs.map((p) => (
+                      <li key={p.slug}>
+                        <DesignCard name={p.name} note={usingSamples ? "Sample" : `from ${formatPrice(POSTER_FROM_PRICE)}`} onClick={() => hangDesign(p)}>
+                          <PosterArt
+                            options={{ ...DEFAULT_POSTER, landscape: landscapeFor(p.images[0]) }}
+                            product={p}
+                            className="max-h-full w-full drop-shadow-[0_3px_4px_rgb(20_10_30/0.25)]"
+                          />
+                        </DesignCard>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              ) : (
-                <div>
-                  <h3 className="font-display text-2xl">Make it your wall</h3>
-                  <ol className="mt-3 grid gap-2 font-medium">
-                    {["Pick designs below, or upload your own.", "Drag them around the wall.", "Tap one to change its size and frame."].map(
-                      (step, i) => (
-                        <li key={step} className="flex items-center gap-3">
-                          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-grape text-sm font-bold text-milk">{i + 1}</span>
-                          {step}
-                        </li>
-                      ),
+              )}
+
+              {tab === "poster" &&
+                (selected && selectedProduct ? (
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <h3 className="font-display min-w-0 text-xl leading-tight">{selectedProduct.name}</h3>
+                      <p className="shrink-0 font-semibold tabular-nums">{formatPrice(posterPrice(selected.size))}</p>
+                    </div>
+                    {selectedProduct.sample && (
+                      <p className="mt-2 rounded-xl bg-butter/70 px-3 py-1.5 text-xs font-medium">
+                        A sample to try the wall, not for sale. Upload your own picture to order today.
+                      </p>
                     )}
-                  </ol>
+                    <div className="mt-3">
+                      <PosterOptionsPicker
+                        compact
+                        value={selected}
+                        onChange={(o) => reshape(selected.id, { size: o.size, frame: o.frame, landscape: !!o.landscape })}
+                      />
+                    </div>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {selected.image && (
+                        <button type="button" className={smallBtn} onClick={() => setSheet({ open: true, editId: selected.id })}>
+                          Change picture
+                        </button>
+                      )}
+                      {!selectedProduct.customOnly && !selectedProduct.sample && (
+                        <Link href={`/shop/${selectedProduct.slug}`} className={smallBtn}>
+                          View design
+                        </Link>
+                      )}
+                      <button type="button" className={smallBtn} onClick={() => hang({ ...selected })}>
+                        Duplicate
+                      </button>
+                      <button type="button" className={`${smallBtn} text-gum-deep`} onClick={() => remove(selected.id)}>
+                        Remove
+                      </button>
+                    </div>
+                    <p className="mt-3 text-xs opacity-65">Posters can sit side by side, touching, but never on top of each other.</p>
+                  </div>
+                ) : (
+                  <div className="grid h-full place-items-center px-4 text-center">
+                    <p className="font-medium opacity-75">Tap a poster on the wall to change its size, frame or picture, or drag it to move it.</p>
+                  </div>
+                ))}
+
+              {tab === "room" && (
+                <div>
+                  <h3 className="text-sm font-semibold">Wall colour</h3>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {WALL_PAINTS.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        aria-pressed={paint.toUpperCase() === c.hex.toUpperCase()}
+                        aria-label={c.label}
+                        title={c.label}
+                        onClick={() => dispatch({ type: "paint", paint: c.hex })}
+                        className="grid size-10 place-items-center rounded-full"
+                      >
+                        <span
+                          className={`block size-8 rounded-full ring-2 transition-transform ${
+                            paint.toUpperCase() === c.hex.toUpperCase() ? "scale-110 ring-grape ring-offset-2" : "ring-grape/20"
+                          }`}
+                          style={{ background: c.hex }}
+                        />
+                      </button>
+                    ))}
+                    <label className="relative grid size-10 cursor-pointer place-items-center rounded-full" title="Any colour">
+                      <span
+                        className={`grid size-8 place-items-center rounded-full text-lg font-bold ring-2 ${
+                          WALL_PAINTS.some((c) => c.hex.toUpperCase() === paint.toUpperCase()) ? "ring-grape/20" : "scale-110 ring-grape ring-offset-2"
+                        }`}
+                        style={{ background: "conic-gradient(#ff4f9a, #ffe15a, #9af0c8, #3d4bff, #9c6ade, #ff4f9a)" }}
+                      >
+                        <span className="grid size-5 place-items-center rounded-full bg-white text-sm leading-none">+</span>
+                      </span>
+                      <input
+                        type="color"
+                        value={paint.toLowerCase()}
+                        onChange={(e) => dispatch({ type: "paint", paint: e.target.value.toUpperCase() })}
+                        aria-label="Pick any wall colour"
+                        className="absolute inset-0 size-full cursor-pointer opacity-0"
+                      />
+                    </label>
+                  </div>
+
+                  <h3 className="mt-5 text-sm font-semibold">Room</h3>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {ROOMS.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        aria-pressed={room === r.id}
+                        onClick={() => dispatch({ type: "room", room: r.id })}
+                        className={`${smallBtn} aria-pressed:bg-grape aria-pressed:text-milk aria-pressed:ring-grape`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <h3 className="mt-5 text-sm font-semibold">Arrange</h3>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" onClick={tidy} disabled={items.length < 2} className={smallBtn}>
+                      Line them up
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setItems(() => []);
+                        setSelectedId(null);
+                      }}
+                      disabled={!items.length}
+                      className={smallBtn}
+                    >
+                      Clear the wall
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
 
-            <div className="rounded-[28px] bg-grape p-5 text-milk">
-              <div className="flex items-baseline justify-between gap-3">
-                <p className="font-semibold">
-                  {orderable.length} {orderable.length === 1 ? "poster" : "posters"}
-                </p>
-                <p className="font-display text-3xl tabular-nums">{formatPrice(total)}</p>
+            {/* Always in view: what the wall costs and the button to buy it */}
+            <div className="bg-grape p-3 text-milk md:p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">
+                    {orderable.length} {orderable.length === 1 ? "poster" : "posters"} ·{" "}
+                    <span className="font-display text-xl tabular-nums">{formatPrice(total)}</span>
+                  </p>
+                  {samplesOnWall > 0 && (
+                    <p className="text-xs leading-snug opacity-75">
+                      {samplesOnWall} {samplesOnWall === 1 ? "sample isn't" : "samples aren't"} for sale
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={addAllToBag}
+                  disabled={!orderable.length}
+                  className="btn min-h-12 shrink-0 px-5 [--btn-bg:var(--color-gum)]"
+                >
+                  {added ? `Added ${added}!` : orderable.length > 1 ? "Add all to bag" : "Add to bag"}
+                  <span className="wink-eye" aria-hidden />
+                </button>
               </div>
-              {samplesOnWall > 0 && (
-                <p className="mt-1 text-sm opacity-75">
-                  {samplesOnWall} sample {samplesOnWall === 1 ? "design isn't" : "designs aren't"} counted: samples are for trying the wall.
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={addAllToBag}
-                disabled={!orderable.length}
-                className="btn mt-4 w-full [--btn-bg:var(--color-gum)]"
-              >
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
-                    key={added ? "added" : "idle"}
-                    initial={{ y: 22, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    exit={{ y: -22, opacity: 0 }}
-                    className="inline-flex items-center gap-2"
-                  >
-                    {added ? `Added ${added} to your bag` : orderable.length > 1 ? "Add the wall to my bag" : "Add to bag"}
-                    <span className="wink-eye" aria-hidden />
-                  </motion.span>
-                </AnimatePresence>
-              </button>
               <span className="sr-only" aria-live="polite">
                 {added ? `${added} posters added to your bag` : ""}
               </span>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button type="button" onClick={tidy} disabled={items.length < 2} className={`${smallBtn} text-milk ring-milk/30 hover:ring-milk/70`}>
-                  Line them up
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setItems(() => []);
-                    setSelectedId(null);
-                  }}
-                  disabled={!items.length}
-                  className={`${smallBtn} text-milk ring-milk/30 hover:ring-milk/70`}
-                >
-                  Clear the wall
-                </button>
-              </div>
               {storageFull && (
-                <p className="mt-3 text-sm opacity-80">Your browser is out of room, so this wall won&apos;t be saved for next time. Add it to your bag to keep it.</p>
+                <p className="mt-2 text-xs opacity-80">Your browser is out of room, so this wall won&apos;t be saved for next time. Add it to your bag to keep it.</p>
               )}
             </div>
           </div>
-        </div>
-
-        {/* Designs to hang */}
-        <div className="mt-10">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h3 className="font-display text-3xl">Pick a design</h3>
-            {full && <p className="font-semibold">Your wall is full: remove one to hang another.</p>}
-            {usingSamples && <p className="text-sm font-medium opacity-75">Sample designs for now. Our posters are coming soon.</p>}
-          </div>
-          <ul className="-mx-5 mt-4 flex snap-x gap-4 overflow-x-auto px-5 pt-1 pb-4 md:mx-0 md:px-0">
-            <li className="w-40 shrink-0 snap-start md:w-44">
-              <button
-                type="button"
-                disabled={full}
-                onClick={() => setSheet({ open: true, editId: null })}
-                className="group block w-full text-left"
-              >
-                <span className="grid aspect-[4/5] place-items-center rounded-[24px] bg-white/70 p-5 ring-2 ring-grape/15 transition group-hover:ring-grape/50">
-                  <PosterArt options={{ size: "30x40", frame: "none" }} blank className="h-full w-auto drop-shadow-[0_4px_6px_rgb(20_10_30/0.18)] transition-transform duration-300 ease-[var(--ease-gum)] group-hover:-rotate-3" />
-                </span>
-                <span className="mt-2 block font-semibold">Your design</span>
-                <span className="block text-sm opacity-70">Upload any picture</span>
-              </button>
-            </li>
-            {designs.map((p) => (
-              <li key={p.slug} className="w-40 shrink-0 snap-start md:w-44">
-                <button type="button" disabled={full} onClick={() => hangDesign(p)} className="group block w-full text-left">
-                  <span className="grid aspect-[4/5] place-items-center rounded-[24px] bg-white/70 p-5 ring-2 ring-grape/15 transition group-hover:ring-grape/50">
-                    <PosterArt
-                      options={{ ...DEFAULT_POSTER, landscape: landscapeFor(p.images[0]) }}
-                      product={p}
-                      className="max-h-full w-full drop-shadow-[0_4px_6px_rgb(20_10_30/0.25)] transition-transform duration-300 ease-[var(--ease-gum)] group-hover:-rotate-3"
-                    />
-                  </span>
-                  <span className="mt-2 block truncate font-semibold">{p.name}</span>
-                  <span className="block text-sm opacity-70">Hang it on the wall</span>
-                </button>
-              </li>
-            ))}
-          </ul>
         </div>
       </div>
 
@@ -488,42 +600,18 @@ export function PosterWall({ page = false }: { page?: boolean }) {
 }
 
 const smallBtn =
-  "inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold ring-2 ring-grape/20 transition hover:ring-grape/50 disabled:opacity-40";
+  "inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-semibold ring-2 ring-grape/20 transition hover:ring-grape/50 disabled:opacity-40";
 
-/** Floor, skirting, sofa and a plant, in wall centimetres so posters can be judged against them. */
-function Room({ dark }: { dark: boolean }) {
-  const { width: W, height: H, floor, sofaWidth, sofaHeight } = WALL_CM;
-  const sx = (W - sofaWidth) / 2;
-  const sy = H - floor - sofaHeight;
+function DesignCard({ name, note, onClick, children }: { name: string; note: string; onClick: () => void; children: ReactNode }) {
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden className="pointer-events-none absolute inset-0 z-[4] size-full">
-      {/* floor and skirting */}
-      <rect x={0} y={H - floor} width={W} height={floor} fill={dark ? "#5B4636" : "#D7B48E"} />
-      <rect x={0} y={H - floor} width={W} height={floor * 0.35} fill={dark ? "#3A3448" : "#FBF7F2"} />
-      <rect x={0} y={H - floor + floor * 0.35} width={W} height={0.6} fill="#000" opacity={0.12} />
-      {/* sofa */}
-      <g transform={`translate(${sx} ${sy})`}>
-        <ellipse cx={sofaWidth / 2} cy={sofaHeight + 1} rx={sofaWidth * 0.52} ry={3} fill="#000" opacity={0.15} />
-        <rect x={8} y={4} width={sofaWidth - 16} height={46} rx={10} fill="#2F3AD6" />
-        <rect x={14} y={10} width={(sofaWidth - 28) / 2 - 2} height={34} rx={8} fill="#3D4BFF" />
-        <rect x={sofaWidth / 2 + 2} y={10} width={(sofaWidth - 28) / 2 - 2} height={34} rx={8} fill="#3D4BFF" />
-        <rect x={6} y={40} width={sofaWidth - 12} height={26} rx={7} fill="#4654FF" />
-        <rect x={0} y={28} width={18} height={44} rx={8} fill="#2F3AD6" />
-        <rect x={sofaWidth - 18} y={28} width={18} height={44} rx={8} fill="#2F3AD6" />
-        <rect x={0} y={64} width={sofaWidth} height={8} rx={3} fill="#2733B8" />
-        <rect x={12} y={72} width={5} height={sofaHeight - 72} fill="#2B1140" />
-        <rect x={sofaWidth - 17} y={72} width={5} height={sofaHeight - 72} fill="#2B1140" />
-        {/* cushion */}
-        <rect x={26} y={24} width={30} height={26} rx={8} fill="#FF8DBE" transform="rotate(-8 41 37)" />
-      </g>
-      {/* plant */}
-      <g transform={`translate(${W - 42} ${H - floor})`}>
-        <path d="M14-8C-6-40 2-78 8-92C12-60 18-30 14-8Z" fill="#2FBF71" />
-        <path d="M16-8C24-44 44-66 52-70C44-46 34-24 18-6Z" fill="#26A862" />
-        <path d="M14-10C2-30-14-44-20-46C-14-28-2-14 12-6Z" fill="#38C97B" />
-        <path d="M2-30h28l-4 30H6Z" fill="#FF4F9A" />
-        <rect x={0} y={-34} width={32} height={6} rx={2} fill="#E0307D" />
-      </g>
-    </svg>
+    <button type="button" onClick={onClick} className="group block w-full text-left">
+      <span className="grid aspect-[4/5] place-items-center rounded-2xl bg-milk p-3 ring-2 ring-grape/10 transition group-hover:ring-grape/40">
+        <span className="grid size-full place-items-center transition-transform duration-300 ease-[var(--ease-gum)] group-hover:-rotate-3">
+          {children}
+        </span>
+      </span>
+      <span className="mt-1 block truncate text-sm font-semibold leading-tight">{name}</span>
+      <span className="block truncate text-xs opacity-65">{note}</span>
+    </button>
   );
 }

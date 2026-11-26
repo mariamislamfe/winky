@@ -20,9 +20,15 @@ declare global {
   }
 }
 
-const enabled = () => typeof window !== "undefined" && !!SITE.metaPixelId;
+/** Pixel IDs from the dashboard (Store settings), handed over by <MetaPixel> before any event fires. */
+let pixelIds: string[] = [];
+export function setPixelIds(ids: string[]) {
+  pixelIds = ids;
+}
 
-/** Meta's base code: a queueing stub, then fbevents.js loads in the background. */
+const enabled = () => typeof window !== "undefined" && pixelIds.length > 0;
+
+/** Meta's base code: a queueing stub, then fbevents.js loads in the background (only when an ID is set). */
 export function loadPixel() {
   if (!enabled() || window.fbq) return;
   const fbq = function (...args: unknown[]) {
@@ -39,7 +45,7 @@ export function loadPixel() {
   script.async = true;
   script.src = "https://connect.facebook.net/en_US/fbevents.js";
   document.head.appendChild(script);
-  fbq("init", SITE.metaPixelId);
+  for (const id of pixelIds) fbq("init", id);
 }
 
 /** A standard event, e.g. "AddToCart". `eventId` lets Meta drop duplicates of the same purchase. */

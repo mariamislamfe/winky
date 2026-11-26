@@ -31,6 +31,9 @@ export function AdminBar() {
           <Link href="/admin/notifications" className="rounded-full px-3 py-2 font-semibold hover:bg-grape/10 md:px-4">
             Notifications
           </Link>
+          <Link href="/admin/settings" className="rounded-full px-3 py-2 font-semibold hover:bg-grape/10 md:px-4">
+            Settings
+          </Link>
           <Link href="/" target="_blank" className="rounded-full px-3 py-2 font-semibold hover:bg-grape/10 md:px-4">
             View store
           </Link>

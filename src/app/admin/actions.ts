@@ -23,6 +23,9 @@ import {
   removePushSubscriptions,
   SETTINGS_TAG,
   writeDeliveryFees,
+  MAX_META_PIXELS,
+  PIXEL_ID,
+  writeMetaPixelIds,
   type PushDevice,
 } from "@/lib/server/settings";
 
@@ -144,4 +147,20 @@ export async function reorderProduct(id: string, dir: -1 | 1) {
   await requireAdmin();
   await moveProduct(id, dir);
   updateTag(PRODUCTS_TAG);
+}
+
+// ── Meta Pixel ───────────────────────────────────────────────────
+
+export type PixelState = { saved?: boolean; error?: string };
+
+/** The store's Meta Pixel IDs (digits only, up to 5). An empty list turns tracking off. */
+export async function saveMetaPixels(_prev: PixelState, form: FormData): Promise<PixelState> {
+  await requireAdmin();
+  const ids = [...new Set(form.getAll("pixel").map((v) => String(v).replace(/\s+/g, "")).filter(Boolean))];
+  const bad = ids.find((id) => !PIXEL_ID.test(id));
+  if (bad) return { error: `“${bad}” isn't a Pixel ID: it should be digits only, like 1706272377584823.` };
+  if (ids.length > MAX_META_PIXELS) return { error: `Use up to ${MAX_META_PIXELS} Pixel IDs.` };
+  await writeMetaPixelIds(ids);
+  updateTag(SETTINGS_TAG);
+  return { saved: true };
 }
