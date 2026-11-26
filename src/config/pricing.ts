@@ -31,10 +31,11 @@ export const COMPARE_AT = { case: 20000, customCase: 25000 } as const;
 
 /**
  * Extra on top of the case price for phones whose cases cost us more:
- * an iPhone 17 Pro case is 120 + 24 = EGP 144 (custom 174). Applies to the
+ * an iPhone 17 / 17 Pro / 17 Pro Max case is 120 + 24 = EGP 144 (custom 174). Applies to the
  * crossed-out "was" price too, so the saving stays the same.
  */
 export const MODEL_SURCHARGE: Record<string, number> = {
+  "iPhone 17": 2400,
   "iPhone 17 Pro": 2400,
   "iPhone 17 Pro Max": 2400,
 };

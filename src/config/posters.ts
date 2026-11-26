@@ -28,21 +28,10 @@ export const POSTER_FROM_PRICE = Math.min(...POSTER_SIZES.map((s) => s.price));
 export const FRAME_CM = 2.2;
 
 /**
- * The wall in the poster simulator, in cm. The furniture and floor are drawn
- * to the same scale so customers can judge sizes.
+ * The wall in the poster simulator, in cm, with a 2 m sofa (82 cm tall)
+ * drawn to the same scale. "Line them up" centres posters above the sofa.
  */
-export const WALL_CM = { width: 320, height: 210, floor: 14 } as const;
-
-/**
- * Rooms customers can try their posters in. `furnitureCm` is how tall the
- * furniture against the wall is: "Line them up" centres posters above it.
- */
-export const ROOMS = [
-  { id: "living", label: "Living room", short: "Living", furnitureCm: 82, scale: "The sofa is 2 m wide" },
-  { id: "bedroom", label: "Bedroom", short: "Bedroom", furnitureCm: 110, scale: "The bed is 1.6 m wide" },
-  { id: "office", label: "Office", short: "Office", furnitureCm: 118, scale: "The desk is 1.4 m wide" },
-] as const;
-export type RoomId = (typeof ROOMS)[number]["id"];
+export const WALL_CM = { width: 320, height: 210, floor: 14, sofaWidth: 200, sofaHeight: 82 } as const;
 
 /** Ready-made wall paints; customers can also pick any colour. */
 export const WALL_PAINTS = [

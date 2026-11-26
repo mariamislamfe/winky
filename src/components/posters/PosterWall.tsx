@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useCallback, useEffect, useReducer, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useCatalog } from "@/components/catalog/CatalogProvider";
-import { DEFAULT_POSTER, MAX_WALL_POSTERS, POSTER_FROM_PRICE, ROOMS, WALL_CM, WALL_PAINTS, type RoomId } from "@/config/posters";
+import { DEFAULT_POSTER, MAX_WALL_POSTERS, POSTER_FROM_PRICE, WALL_CM, WALL_PAINTS } from "@/config/posters";
 import { SAMPLE_POSTERS } from "@/data/sample-posters";
 import { CUSTOM_POSTER } from "@/lib/catalog";
 import { useCart } from "@/lib/cart";
@@ -23,6 +23,7 @@ import {
   overlapsAny,
   readWall,
   slide,
+  wallExtent,
   writeWall,
   type WallItem,
 } from "@/lib/wall";
@@ -31,36 +32,34 @@ import { PosterOptionsPicker } from "./PosterOptionsPicker";
 import { Room } from "./Room";
 import { YourPosterSheet, type YourPoster } from "./YourPosterSheet";
 
-type WallView = { items: WallItem[]; paint: string; room: RoomId; hydrated: boolean; storageFull: boolean };
+type WallView = { items: WallItem[]; paint: string; hydrated: boolean; storageFull: boolean };
 type WallAction =
-  | { type: "hydrate"; items: WallItem[]; paint: string; room: RoomId }
+  | { type: "hydrate"; items: WallItem[]; paint: string }
   | { type: "items"; update: (list: WallItem[]) => WallItem[] }
   | { type: "paint"; paint: string }
-  | { type: "room"; room: RoomId }
   | { type: "saved"; ok: boolean };
 
 function wallReducer(state: WallView, action: WallAction): WallView {
   switch (action.type) {
     case "hydrate":
-      return { ...state, items: action.items, paint: action.paint, room: action.room, hydrated: true };
+      return { ...state, items: action.items, paint: action.paint, hydrated: true };
     case "items":
       return { ...state, items: action.update(state.items) };
     case "paint":
       return { ...state, paint: action.paint };
-    case "room":
-      return { ...state, room: action.room };
     case "saved":
       return state.storageFull === !action.ok ? state : { ...state, storageFull: !action.ok };
   }
 }
 
-type Tab = "designs" | "poster" | "room";
+type Tab = "designs" | "poster" | "wall";
 
 /**
- * The poster wall, all on one screen: the wall (drawn to scale in a living
- * room, bedroom or office) beside a panel to pick designs, change the
- * selected poster and paint the wall, with the total and "Add all to bag"
- * always in view. Posters are dragged around and can touch but never overlap.
+ * The poster wall, all on one screen: the wall (drawn to scale above a 2 m
+ * sofa, with the arrangement's total width and height always marked) beside
+ * a panel to pick designs, change the selected poster and paint the wall,
+ * with the total price and "Add all to bag" always in view. Posters are
+ * dragged around and can touch but never overlap.
  */
 export function PosterWall({ page = false }: { page?: boolean }) {
   const { byCategory } = useCatalog();
@@ -71,7 +70,7 @@ export function PosterWall({ page = false }: { page?: boolean }) {
   const designs = live.length ? live : SAMPLE_POSTERS;
   const usingSamples = !live.length;
 
-  const [{ items, paint, room, hydrated, storageFull }, dispatch] = useReducer(wallReducer, {
+  const [{ items, paint, hydrated, storageFull }, dispatch] = useReducer(wallReducer, {
     items: [],
     ...DEFAULT_WALL,
     hydrated: false,
@@ -110,15 +109,15 @@ export function PosterWall({ page = false }: { page?: boolean }) {
         x: [1, 0, 2][k],
         y: 0.3,
       }));
-      dispatch({ type: "hydrate", items: arrange(starters, DEFAULT_WALL.room), ...DEFAULT_WALL });
+      dispatch({ type: "hydrate", items: arrange(starters), ...DEFAULT_WALL });
     }
     // once, after mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (hydrated) dispatch({ type: "saved", ok: writeWall({ items, paint, room }) });
-  }, [items, paint, room, hydrated]);
+    if (hydrated) dispatch({ type: "saved", ok: writeWall({ items, paint }) });
+  }, [items, paint, hydrated]);
 
   useEffect(() => {
     if (!added) return;
@@ -135,7 +134,7 @@ export function PosterWall({ page = false }: { page?: boolean }) {
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const selectedProduct = selected ? productFor(selected.slug) : undefined;
   const dark = luminance(paint) < 0.3;
-  const roomInfo = ROOMS.find((r) => r.id === room) ?? ROOMS[0];
+  const extent = wallExtent(items);
   const full = items.length >= MAX_WALL_POSTERS;
 
   const orderable = items.filter((i) => !productFor(i.slug)?.sample);
@@ -185,7 +184,7 @@ export function PosterWall({ page = false }: { page?: boolean }) {
 
   const tidy = () => {
     setTidying(true);
-    setItems((list) => arrange(list, room));
+    setItems((list) => arrange(list));
     setTimeout(() => setTidying(false), 600);
   };
 
@@ -256,8 +255,8 @@ export function PosterWall({ page = false }: { page?: boolean }) {
       className="flex h-dvh min-h-[640px] flex-col bg-mint pt-[var(--header-h)] text-grape"
     >
       <div className="mx-auto flex min-h-0 w-full max-w-[1400px] flex-1 flex-col gap-3 px-4 pt-3 pb-4 md:px-8 md:pb-6">
-        {/* Title and rooms */}
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        {/* Title, and the arrangement's size */}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <div className="flex items-baseline gap-4">
             <Heading id="posters-title" className="font-display text-[clamp(2rem,4.5vw,3.6rem)] leading-none">
               Posters
@@ -266,21 +265,15 @@ export function PosterWall({ page = false }: { page?: boolean }) {
               Hang them before you buy · from {formatPrice(POSTER_FROM_PRICE)}
             </p>
           </div>
-          <div role="radiogroup" aria-label="Room" className="flex gap-1 rounded-full bg-white/60 p-1">
-            {ROOMS.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                role="radio"
-                aria-checked={room === r.id}
-                onClick={() => dispatch({ type: "room", room: r.id })}
-                className="min-h-9 rounded-full px-3 text-sm font-semibold transition-colors aria-checked:bg-grape aria-checked:text-milk md:px-4"
-              >
-                <span className="sm:hidden">{r.short}</span>
-                <span className="hidden sm:inline">{r.label}</span>
-              </button>
-            ))}
-          </div>
+          <p className="text-sm font-semibold" aria-live="polite">
+            {extent ? (
+              <>
+                Your wall design: <span className="tabular-nums">{cm(extent.width)} wide × {cm(extent.height)} tall</span>
+              </>
+            ) : (
+              "Your wall is empty"
+            )}
+          </p>
         </div>
 
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-1 lg:gap-5">
@@ -297,7 +290,8 @@ export function PosterWall({ page = false }: { page?: boolean }) {
                 background: `radial-gradient(120% 80% at 50% 0%, rgb(255 255 255 / ${dark ? 0.08 : 0.35}), transparent 60%), ${paint}`,
               }}
             >
-              <Room room={room} dark={dark} />
+              <Room dark={dark} />
+              {extent && <Dimensions extent={extent} dark={dark} />}
 
               {items.map((item) => {
                 const product = productFor(item.slug);
@@ -356,7 +350,7 @@ export function PosterWall({ page = false }: { page?: boolean }) {
                 </p>
               )}
               <p className={`pointer-events-none absolute bottom-[1.2%] left-[2%] z-[5] text-[10px] font-semibold md:text-xs ${dark ? "text-milk/70" : "opacity-55"}`}>
-                Drawn to scale: {roomInfo.scale.toLowerCase()}
+                Drawn to scale
               </p>
               <AnimatePresence>
                 {notice && (
@@ -374,14 +368,14 @@ export function PosterWall({ page = false }: { page?: boolean }) {
             </div>
           </div>
 
-          {/* Panel: designs / the selected poster / the room, then the total */}
+          {/* Panel: designs / the selected poster / the wall paint, then the total */}
           <div className="flex min-h-0 flex-col overflow-hidden rounded-[22px] bg-white ring-2 ring-grape/10">
             <div role="tablist" aria-label="Poster wall" className="flex gap-1 border-b-2 border-grape/10 p-1.5">
               {(
                 [
                   ["designs", "Designs"],
                   ["poster", selected ? "This poster" : "Poster"],
-                  ["room", "Wall & room"],
+                  ["wall", "Wall"],
                 ] as const
               ).map(([id, label]) => (
                 <button
@@ -477,7 +471,7 @@ export function PosterWall({ page = false }: { page?: boolean }) {
                   </div>
                 ))}
 
-              {tab === "room" && (
+              {tab === "wall" && (
                 <div>
                   <h3 className="text-sm font-semibold">Wall colour</h3>
                   <div className="mt-2 flex flex-wrap gap-1.5">
@@ -516,21 +510,6 @@ export function PosterWall({ page = false }: { page?: boolean }) {
                         className="absolute inset-0 size-full cursor-pointer opacity-0"
                       />
                     </label>
-                  </div>
-
-                  <h3 className="mt-5 text-sm font-semibold">Room</h3>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {ROOMS.map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        aria-pressed={room === r.id}
-                        onClick={() => dispatch({ type: "room", room: r.id })}
-                        className={`${smallBtn} aria-pressed:bg-grape aria-pressed:text-milk aria-pressed:ring-grape`}
-                      >
-                        {r.label}
-                      </button>
-                    ))}
                   </div>
 
                   <h3 className="mt-5 text-sm font-semibold">Arrange</h3>
@@ -613,5 +592,44 @@ function DesignCard({ name, note, onClick, children }: { name: string; note: str
       <span className="mt-1 block truncate text-sm font-semibold leading-tight">{name}</span>
       <span className="block truncate text-xs opacity-65">{note}</span>
     </button>
+  );
+}
+
+const cm = (v: number) => `${Math.round(v)} cm`;
+
+/**
+ * Measuring lines for the whole arrangement, frames included: the width from
+ * the leftmost poster to the rightmost one, and the height from the highest
+ * to the lowest. Drawn just outside the posters, on whichever side has room.
+ */
+function Dimensions({ extent, dark }: { extent: NonNullable<ReturnType<typeof wallExtent>>; dark: boolean }) {
+  const { width: W, height: H, floor } = WALL_CM;
+  const pctX = (v: number) => `${(v / W) * 100}%`;
+  const pctY = (v: number) => `${(v / H) * 100}%`;
+  const ink = dark ? "border-milk/80 text-milk" : "border-grape/70 text-grape";
+  const pill = `rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums whitespace-nowrap md:text-xs ${dark ? "bg-grape text-milk" : "bg-white text-grape"} shadow-sm`;
+  // Above the posters when there's room, otherwise just below them
+  const lineY = extent.top > 9 ? extent.top - 5 : Math.min(extent.bottom + 5, H - floor - 2);
+  // Left of the posters when there's room, otherwise just right of them
+  const lineX = extent.left > 12 ? extent.left - 6 : Math.min(extent.right + 6, W - 2);
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 z-[5]">
+      {/* width */}
+      <div
+        className={`absolute flex -translate-y-1/2 items-center justify-center border-x-2 ${ink}`}
+        style={{ left: pctX(extent.left), width: pctX(extent.width), top: pctY(lineY), height: 10 }}
+      >
+        <span className={`absolute inset-x-0 top-1/2 border-t-[1.5px] border-dashed ${ink}`} />
+        <span className={`relative ${pill}`}>{cm(extent.width)}</span>
+      </div>
+      {/* height */}
+      <div
+        className={`absolute flex -translate-x-1/2 items-center justify-center border-y-2 ${ink}`}
+        style={{ top: pctY(extent.top), height: pctY(extent.height), left: pctX(lineX), width: 10 }}
+      >
+        <span className={`absolute inset-y-0 left-1/2 border-l-[1.5px] border-dashed ${ink}`} />
+        <span className={`relative ${pill}`}>{cm(extent.height)}</span>
+      </div>
+    </div>
   );
 }

@@ -1,9 +1,9 @@
-import { FRAME_CM, MAX_WALL_POSTERS, ROOMS, WALL_CM, WALL_PAINTS, type RoomId } from "@/config/posters";
+import { FRAME_CM, MAX_WALL_POSTERS, WALL_CM, WALL_PAINTS } from "@/config/posters";
 import { posterDims } from "./posters";
 import type { PosterFrameId, PosterSizeId, PosterUpload } from "./types";
 
 /**
- * The customer's poster wall: what's hung where, in which room and paint.
+ * The customer's poster wall: what's hung where, and the wall's paint.
  * Kept in the browser so it's still there when they come back, and filled
  * from product pages too ("Try it on your wall").
  *
@@ -23,12 +23,12 @@ export type WallItem = {
   image?: PosterUpload;
 };
 
-export type WallState = { items: WallItem[]; paint: string; room: RoomId };
+export type WallState = { items: WallItem[]; paint: string };
 
 const KEY = "winky.wall.v1";
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
-export const DEFAULT_WALL: Omit<WallState, "items"> = { paint: WALL_PAINTS[0].hex, room: ROOMS[0].id };
+export const DEFAULT_WALL: Omit<WallState, "items"> = { paint: WALL_PAINTS[0].hex };
 
 export const newWallId = () => Math.random().toString(36).slice(2, 10);
 
@@ -40,8 +40,7 @@ export function readWall(): WallState | null {
     if (!Array.isArray(s.items)) return null;
     // Older walls saved a paint name instead of a colour
     const paint = HEX.test(s.paint ?? "") ? s.paint! : (WALL_PAINTS.find((p) => p.id === s.paint)?.hex ?? DEFAULT_WALL.paint);
-    const room = ROOMS.some((r) => r.id === s.room) ? s.room! : DEFAULT_WALL.room;
-    return { items: separate(s.items.filter((i) => i && typeof i.slug === "string").slice(0, MAX_WALL_POSTERS)), paint, room };
+    return { items: separate(s.items.filter((i) => i && typeof i.slug === "string").slice(0, MAX_WALL_POSTERS)), paint };
   } catch {
     return null;
   }
@@ -175,7 +174,7 @@ export function nearestFree(item: Shape, others: WallItem[], x: number, y: numbe
   return best ? toShare(best) : null;
 }
 
-/** Where a new poster goes: above the furniture, spreading outwards, with a little breathing room when there's space. */
+/** Where a new poster goes: above the sofa, spreading outwards, with a little breathing room when there's space. */
 export function freeSpot(item: Shape, others: WallItem[]) {
   const xs = [0.5, 0.33, 0.67, 0.18, 0.82, 0.42, 0.58, 0.25, 0.75, 0.08, 0.92];
   const ys = [0.3, 0.17, 0.43, 0.55];
@@ -204,9 +203,9 @@ export function separate(items: WallItem[]): WallItem[] {
 
 /**
  * Lines the posters up like a gallery wall: left to right in their current
- * order, centred over the furniture, in one row or more when they don't fit.
+ * order, centred over the sofa, in one row or more when they don't fit.
  */
-export function arrange(items: WallItem[], room: RoomId): WallItem[] {
+export function arrange(items: WallItem[]): WallItem[] {
   if (!items.length) return items;
   const gap = 8;
   const maxRow = WALL_CM.width * 0.9;
@@ -224,9 +223,8 @@ export function arrange(items: WallItem[], room: RoomId): WallItem[] {
   }
   const heights = rows.map((r) => Math.max(...r.map((i) => outerCm(i).h)));
   const total = heights.reduce((a, b) => a + b, 0) + gap * (rows.length - 1);
-  const furniture = ROOMS.find((r) => r.id === room)?.furnitureCm ?? 80;
-  const above = HANG_BOTTOM_CM - furniture;
-  // Centred on the space above the furniture (or the whole wall when it's busy)
+  const above = HANG_BOTTOM_CM - WALL_CM.sofaHeight;
+  // Centred on the space above the sofa (or the whole wall when it's busy)
   let top = Math.max(4, (total < above - 8 ? above : HANG_BOTTOM_CM) / 2 - total / 2);
   const placed = new Map<string, { x: number; y: number }>();
   rows.forEach((row, r) => {
@@ -242,6 +240,21 @@ export function arrange(items: WallItem[], room: RoomId): WallItem[] {
   });
   // A very full wall can't fit in rows: whatever would overlap finds the nearest free spot
   return separate(items.map((i) => ({ ...i, ...placed.get(i.id)! })));
+}
+
+/**
+ * The whole arrangement's outline in cm, frames included: from the leftmost
+ * poster's edge to the rightmost one's, and from the highest to the lowest.
+ * Null for an empty wall.
+ */
+export function wallExtent(items: WallItem[]) {
+  if (!items.length) return null;
+  const boxes = items.map(toBox);
+  const left = Math.min(...boxes.map((b) => b.x - b.w / 2));
+  const right = Math.max(...boxes.map((b) => b.x + b.w / 2));
+  const top = Math.min(...boxes.map((b) => b.y - b.h / 2));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.h / 2));
+  return { left, right, top, bottom, width: right - left, height: bottom - top };
 }
 
 /** Hangs a poster on the saved wall from elsewhere (a product page); false when there's no room. */
